@@ -374,7 +374,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     // MARK: Toolbar
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.fileSidebar, .fold, .compare, .saveState, .flexibleSpace, .search]
+        [.fileSidebar, .fold, .compare, .flexibleSpace, .search, .saveState]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {

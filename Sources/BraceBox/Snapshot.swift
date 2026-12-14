@@ -99,6 +99,7 @@ enum Snapshot {
             wc.updateSavePill(animated: false)
             if args.contains("--saved") { wc.savePill.set(.saved, animated: false) }   // the pill just after a save
             let pill = wc.savePill
+            pill.settle()
             pill.setFrameSize(pill.intrinsicContentSize)
             pill.alphaValue = 1
             // The toolbar isn't in the snapshot: the pill goes in a file of its own, on the window's colour.

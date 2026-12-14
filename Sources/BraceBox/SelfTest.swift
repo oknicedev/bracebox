@@ -908,6 +908,24 @@ enum SelfTest {
                 _ = img2.tiffRepresentation
                 check(true, "changes: the Saved pill and the +/− button draw safely before they have a size")
             }
+            // Leaving, the pill shrinks while it fades; its slot is hidden only once it's narrow.
+            do {
+                let pill = SaveStatePill(frame: .zero)
+                var widths: [CGFloat] = [], hiddenAt: CGFloat = -1, shownAt: CGFloat = -1
+                pill.onVisibilityChange = { v in if v { shownAt = pill.intrinsicContentSize.width } else { hiddenAt = pill.intrinsicContentSize.width } }
+                pill.set(.edited(changes: 2, untitled: false), animated: false)
+                let full = pill.intrinsicContentSize.width
+                pill.set(.clean)
+                let end = Date().addingTimeInterval(2)
+                while hiddenAt < 0 && Date() < end {
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+                    widths.append(pill.intrinsicContentSize.width)
+                }
+                let steady = zip(widths, widths.dropFirst()).allSatisfy { $0 >= $1 }
+                check(shownAt == 1 && full > 100 && hiddenAt <= 1 && steady && Set(widths).count > 3,
+                      "changes: the pill shrinks away while fading, then its slot goes (\(Int(full)) → \(Int(hiddenAt)), \(Set(widths).count) steps)")
+            }
+
             // ⌘S with nothing changed (it used to crash): saves, says Saved, stays clean.
             d.save(nil)
             let saveEnd = Date().addingTimeInterval(2)
