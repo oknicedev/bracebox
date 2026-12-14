@@ -891,6 +891,10 @@ enum SelfTest {
             let tv = c.textView!, ns = { tv.string as NSString }
             func at(_ line: Int) -> Int { ns().range(of: "line \(line)\n").location }
             check(c.changes.marks.isEmpty && !d.isDocumentEdited && c.savePill.state == .clean, "changes: none when opened")
+            if #available(macOS 15.0, *) {
+                check(c.window?.toolbar?.items.first(where: { $0.itemIdentifier == .saveState })?.isHidden == true,
+                      "changes: no saved-state slot in the toolbar when opened")
+            }
             tv.insertText("!", replacementRange: NSRange(location: at(3) + 6, length: 0))          // line 3 changed
             tv.insertText("new\n", replacementRange: NSRange(location: at(10), length: 0))         // a line before line 10
             tv.insertText("", replacementRange: NSRange(location: at(30), length: ("line 30\n" as NSString).length))   // line 30 gone
@@ -898,6 +902,15 @@ enum SelfTest {
             check(c.changes.marks == [M(line: 2, count: 1, kind: .modified, removed: 1), M(line: 9, count: 1, kind: .added), M(line: 30, count: 0, kind: .deleted, removed: 1)],
                   "changes: typing marks the changed, added and deleted lines (\(c.changes.marks))")
             check(d.isDocumentEdited && c.savePill.state == .edited(changes: 3, untitled: false), "changes: the pill says Edited · 3 changes")
+            if #available(macOS 15.0, *), let item = c.window?.toolbar?.items.first(where: { $0.itemIdentifier == .saveState }) {
+                check(!item.isHidden, "changes: the pill's toolbar slot shows while edited")
+                d.updateChangeCount(.changeCleared)
+                let fadeEnd = Date().addingTimeInterval(2)
+                while !item.isHidden && Date() < fadeEnd { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+                check(item.isHidden, "changes: …and is gone (no empty slot) when there's nothing to say")
+                d.updateChangeCount(.changeDone)
+                c.updateSavePill(animated: false)
+            }
             check(c.changes.kind(atLine: 2) == .modified && c.changes.kind(atLine: 3) == nil && c.changes.deletion(atLine: 30),
                   "changes: per-line lookups for the gutter")
             tv.setSelectedRange(NSRange(location: 0, length: 0))

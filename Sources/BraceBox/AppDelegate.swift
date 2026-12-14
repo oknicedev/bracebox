@@ -253,7 +253,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         ])
 
         _ = submenu("View", [
-            item("Hide Sidebar", #selector(DocWindowController.toggleFileSidebar(_:)), "s", [.command, .control]),
+            item("Hide Sidebar", #selector(DocWindowController.toggleFileSidebar(_:)), "d"),
             .separator(),
             item("Plain Text", #selector(DocWindowController.togglePlainText(_:)), "3"),
             item("Wrap Lines", #selector(DocWindowController.toggleWrapLines(_:)), "w", [.command, .control]),

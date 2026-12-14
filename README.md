@@ -64,7 +64,7 @@ files, and knows JSON especially well: validating, pretty-printing and diffing i
   replaces and moves on, ⌥Return replaces all (one undo step). ⌘E searches for the selection; Esc closes.
 - **Tabs**: files open as tabs of the front window (switch off in Settings › General). ⌘T or the
   tab bar's + makes a new tab.
-- **Sidebar** (⌃⌘S): the current file's folder as a tree of subfolders and every file BraceBox can
+- **Sidebar** (⌘D): the current file's folder as a tree of subfolders and every file BraceBox can
   open: JSON and text files, and files with no extension whose start looks like text. It uses the
   theme's document colour. A new document shows the folder last used. Binaries
   (images, archives, PDFs, Office files and the like) are left out. Click a file (or select it and press
