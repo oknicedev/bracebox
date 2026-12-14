@@ -1,7 +1,7 @@
 import AppKit
 
 /// Which lines differ from the saved file, for the gutter's change bars: added (teal), changed
-/// (amber) and deleted (a pink notch where lines went).
+/// (amber); deletions are tracked too (for "−N" and Next Change) but not drawn.
 ///
 /// The saved text is kept only as one hash per line. Edits are tracked as the span between an
 /// unchanged prefix and an unchanged suffix (both exact), so after typing only that span's lines

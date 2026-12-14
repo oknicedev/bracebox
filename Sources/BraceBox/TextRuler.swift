@@ -85,8 +85,8 @@ final class TextRuler: NSRulerView {
         [.font: font, .foregroundColor: RowRenderer.shared.theme.foreground.withAlphaComponent(0.85)]
     }
 
-    /// The bar for a changed line (as tall as the line, wrapped rows included), the notch where
-    /// lines were deleted, and a dot on a folded header whose inside has changes.
+    /// The bar for a changed line (as tall as the line, wrapped rows included), and a dot on a
+    /// folded header whose inside has changes.
     private func drawChange(_ c: ChangeTracker, line li: Int, kind: ChangeTracker.Kind?, start st: Int, end lineEnd: Int,
                             frag: NSRect, y: CGFloat, in tv: NSTextView) {
         guard let lm = tv.layoutManager else { return }
@@ -100,13 +100,8 @@ final class TextRuler: NSRulerView {
             ChangeTracker.color(kind).withAlphaComponent(a).setFill()
             NSBezierPath(roundedRect: NSRect(x: x, y: y + 1, width: 3, height: max(3, bottom - y - 2)), xRadius: 1.5, yRadius: 1.5).fill()
         }
-        if c.deletion(atLine: li) {
-            // A small wedge pointing into the text, on the line's top edge.
-            let p = NSBezierPath()
-            p.move(to: NSPoint(x: x - 2, y: y - 4)); p.line(to: NSPoint(x: x + 4, y: y)); p.line(to: NSPoint(x: x - 2, y: y + 4)); p.close()
-            ChangeTracker.color(.deleted).withAlphaComponent(a).setFill()
-            p.fill()
-        }
+        // Deleted lines get no mark in the gutter (a notch between lines was hard to read): they
+        // show in the status bar's "−N" and the side-by-side view.
         if let f = folding, let k = f.region(onLine: st, lineEnd), f.isFolded(f.range(ofRegion: k)) {
             let inside = f.range(ofRegion: k)
             let lastLine = lineIndex(of: max(st, NSMaxRange(inside) - 1))
