@@ -18,7 +18,8 @@ AppKit, with no web views, and opens a 140 MB file in about two seconds.
   about as long for a block of a hundred million characters as for one of ten. JSON, JavaScript, TypeScript and CSS fold by brackets, YAML and
   Python by indentation, XML, SVG, DASH, TTML and HTML by element. Folded text is still there:
   selecting, copying or deleting across a fold includes it, the cursor steps over it, and search,
-  Go to Line and errors open the folds they land in.
+  Go to Line and errors open the folds they land in. Typing on a folded line (a character, Return,
+  ⌫) opens the fold first, then makes the edit.
 - **Wrap Lines** (⌃⌘W, on by default): long lines wrap to the window. This keeps scrolling fast in
   files with very long lines; turn it off to scroll sideways instead.
 - **Go to Line** (⌘L): jump to a line, or `line:column`.
@@ -52,9 +53,12 @@ AppKit, with no web views, and opens a 140 MB file in about two seconds.
   The status bar names the language. Files over a million characters open uncoloured.
 - **Search** (⌘F): searches the text case-insensitively. Matches inside folds are revealed. ⌘G / ⇧⌘G or Return / ⇧Return step through them; the search
   field shows where you are ("3 of 12").
-- **Find and Replace** (⌥⌘F): replace the current match or all of them, as one undo step.
-  Regular expressions (⌥⌘R) work in search and replace, with `$1` group references; Match Case is
-  ⌥⇧⌘C. Both are also in the search field's menu.
+- **Find and Replace** (⇧⌘F): a bar under the toolbar with Find and Replace fields. A selection
+  becomes the search. Every match is tinted in the text and the current one outlined, and the bar
+  previews what the current match becomes (`user 4` → `person #4`). Options: Match Case (⌥⇧⌘C),
+  Whole Words (⌥⇧⌘W), Regular Expression (⌥⌘R, with `$1` group references) and Preserve Case
+  (foo → bar, Foo → Bar, FOO → BAR). Return / ⇧Return step through matches; in Replace, Return
+  replaces and moves on, ⌥Return replaces all (one undo step). ⌘E searches for the selection; Esc closes.
 - **Tabs**: files open as tabs of the front window (switch off in Settings › General). ⌘T or the
   tab bar's + makes a new tab.
 - **Sidebar** (⌃⌘S): the current file's folder as a tree of subfolders and every file BraceBox can

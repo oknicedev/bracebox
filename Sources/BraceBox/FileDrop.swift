@@ -171,6 +171,17 @@ final class DropTextView: NSTextView {
         refreshCurrentLine()
     }
 
+    // An edit on a line with a folded block opens the block first, then goes in as usual.
+    override func shouldChangeText(in affectedCharRange: NSRange, replacementString: String?) -> Bool {
+        if affectedCharRange.location != NSNotFound { folding?.unfoldLines(touching: affectedCharRange) }
+        return super.shouldChangeText(in: affectedCharRange, replacementString: replacementString)
+    }
+
+    override func shouldChangeText(inRanges affectedRanges: [NSValue], replacementStrings: [String]?) -> Bool {
+        for v in affectedRanges where v.rangeValue.location != NSNotFound { folding?.unfoldLines(touching: v.rangeValue) }
+        return super.shouldChangeText(inRanges: affectedRanges, replacementStrings: replacementStrings)
+    }
+
     override func mouseDown(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
         if let f = folding, let r = f.placeholder(at: p) {   // click a ⋯ to unfold it
@@ -208,12 +219,77 @@ final class DropTextView: NSTextView {
 
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
-        defer { folding?.drawPlaceholders(in: rect) }
+        defer {
+            drawFindMatches(in: rect)
+            folding?.drawPlaceholders(in: rect)
+        }
         guard let r = currentLineRect else { shownLineRect = nil; return }
         shownLineRect = r
         guard r.intersects(rect) else { return }
         let focused = window?.isKeyWindow == true && window?.firstResponder === self
         RowRenderer.shared.theme.currentLineColor(focused: focused).setFill()
         r.intersection(rect).fill(using: .sourceOver)
+    }
+
+    // MARK: Search matches
+
+    /// Every match of the search is tinted (under the text); the current one also gets an outline
+    /// over the text, so it shows through the selection.
+    private var findMatches: [NSRange] = []
+    private var currentFindMatch: NSRange?
+
+    func setFindMatches(_ all: [NSRange], current: NSRange?) {
+        if all.isEmpty && findMatches.isEmpty && current == nil && currentFindMatch == nil { return }
+        if all == findMatches && current == currentFindMatch { return }
+        findMatches = all
+        currentFindMatch = current
+        needsDisplay = true
+    }
+
+    /// The rectangles (view coordinates) that a character range covers on screen.
+    private func rects(for range: NSRange) -> [NSRect] {
+        guard let lm = layoutManager, let tc = textContainer, NSMaxRange(range) <= (string as NSString).length else { return [] }
+        if let f = folding, f.hiddenRange(containing: range.location) != nil { return [] }
+        let o = textContainerOrigin
+        let glyphs = lm.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+        var out: [NSRect] = []
+        lm.enumerateEnclosingRects(forGlyphRange: glyphs, withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0), in: tc) { r, _ in
+            if r.width > 0 { out.append(r.offsetBy(dx: o.x, dy: o.y).insetBy(dx: -1.5, dy: 0)) }
+        }
+        return out
+    }
+
+    private func drawFindMatches(in rect: NSRect) {
+        guard !findMatches.isEmpty, let lm = layoutManager, let tc = textContainer else { return }
+        let o = textContainerOrigin
+        let glyphs = lm.glyphRange(forBoundingRectWithoutAdditionalLayout: rect.offsetBy(dx: -o.x, dy: -o.y), in: tc)
+        let chars = lm.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        // First match that could reach into the visible text.
+        var lo = 0, hi = findMatches.count
+        while lo < hi { let mid = (lo + hi) >> 1; if NSMaxRange(findMatches[mid]) < chars.location { lo = mid + 1 } else { hi = mid } }
+        let t = RowRenderer.shared.theme
+        let tint = t.number.withAlphaComponent(0.24), strong = t.number.withAlphaComponent(0.5)
+        var i = lo, drawn = 0
+        while i < findMatches.count && drawn < 4000 {
+            let m = findMatches[i]
+            if m.location > NSMaxRange(chars) { break }
+            (m == currentFindMatch ? strong : tint).setFill()
+            for r in rects(for: m) where r.intersects(rect) {
+                NSBezierPath(roundedRect: r, xRadius: 3, yRadius: 3).fill()
+            }
+            i += 1; drawn += 1
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard let m = currentFindMatch else { return }
+        let t = RowRenderer.shared.theme
+        for r in rects(for: m) where r.intersects(dirtyRect.insetBy(dx: -2, dy: -2)) {
+            let p = NSBezierPath(roundedRect: r.insetBy(dx: -0.5, dy: 0.5), xRadius: 3.5, yRadius: 3.5)
+            p.lineWidth = 1.5
+            t.number.setStroke()
+            p.stroke()
+        }
     }
 }

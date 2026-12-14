@@ -34,10 +34,10 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     private var textValid: Bool?
     private var liveError: (message: String, line: Int, column: Int)?
 
-    private let replaceBar = NSStackView()
-    let replaceField = NSTextField()
-    private let regexToggle = NSButton(checkboxWithTitle: "Regex", target: nil, action: nil)
-    private let caseToggle = NSButton(checkboxWithTitle: "Match Case", target: nil, action: nil)
+    /// Find & Replace (⇧⌘F). While it's open its find field is the query; otherwise the toolbar's.
+    let findBar = FindBar()
+    var replaceField: NSTextField { findBar.replaceField }
+    private var barOpen: Bool { !findBar.isHidden }
     private var finder = Finder("")
     private var lastReplaceNote: String?
     private let errorBox = TintView(color: NSColor.systemRed.withAlphaComponent(0.12))
@@ -227,42 +227,26 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         status.orientation = .vertical
         status.spacing = 0
 
-        // Replace bar (⌥⌘F)
-        replaceField.placeholderString = "Replace with"
-        replaceField.delegate = self
-        replaceField.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
-        replaceField.lineBreakMode = .byTruncatingTail
-        replaceField.cell?.usesSingleLineMode = true
-        replaceField.widthAnchor.constraint(greaterThanOrEqualToConstant: 220).isActive = true
-        replaceField.widthAnchor.constraint(lessThanOrEqualToConstant: 420).isActive = true
-        let one = NSButton(title: "Replace", target: self, action: #selector(replaceOne(_:)))
-        let all = NSButton(title: "Replace All", target: self, action: #selector(replaceAll(_:)))
-        for t in [regexToggle, caseToggle] { t.target = self }
-        regexToggle.action = #selector(toggleRegex(_:))
-        caseToggle.action = #selector(toggleMatchCase(_:))
-        regexToggle.toolTip = "Treat the search as a regular expression (use $1, $2… in the replacement)"
-        let done = NSButton(title: "Done", target: self, action: #selector(hideReplace(_:)))
-        for b in [one, all, done] { b.bezelStyle = .rounded; b.controlSize = .small }
-        for c in [regexToggle, caseToggle] { c.controlSize = .small }
-        let replaceRow = NSStackView(views: [replaceField, one, all, NSView(), regexToggle, caseToggle, done])
-        replaceRow.edgeInsets = NSEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
-        replaceRow.spacing = 8
-        let replaceSep = NSBox()
-        replaceSep.boxType = .separator
-        replaceBar.orientation = .vertical
-        replaceBar.spacing = 0
-        replaceBar.addArrangedSubview(replaceRow)
-        replaceBar.addArrangedSubview(replaceSep)
-        replaceRow.widthAnchor.constraint(equalTo: replaceBar.widthAnchor).isActive = true
-        replaceSep.widthAnchor.constraint(equalTo: replaceBar.widthAnchor).isActive = true
-        replaceBar.isHidden = true
-        replaceBar.setContentHuggingPriority(.required, for: .vertical)
+        // Find & Replace bar (⇧⌘F)
+        for f in [findBar.findField, findBar.replaceField] { f.delegate = self }
+        let actions: [(NSButton, Selector)] = [
+            (findBar.caseToggle, #selector(toggleMatchCase(_:))), (findBar.wordToggle, #selector(toggleWholeWord(_:))),
+            (findBar.regexToggle, #selector(toggleRegex(_:))), (findBar.preserveToggle, #selector(togglePreserveCase(_:))),
+            (findBar.previous, #selector(findPrevious(_:))), (findBar.next, #selector(findNext(_:))),
+            (findBar.close, #selector(hideReplace(_:))),
+            (findBar.replaceOne, #selector(replaceOne(_:))), (findBar.replaceAll, #selector(replaceAll(_:))),
+        ]
+        for (b, a) in actions { b.target = self; b.action = a }
+        findBar.onNoteEnded = { [weak self] in self?.updateStatus() }
+        findBar.isHidden = true
+        findBar.setContentHuggingPriority(.required, for: .vertical)
+        syncChips()
 
         // The replace bar and error banner float just below the toolbar, over the document, on a
         // header material; the document's insets grow by their height (see EditorArea).
         topBars.orientation = .vertical
         topBars.spacing = 0
-        topBars.addArrangedSubview(replaceBar)
+        topBars.addArrangedSubview(findBar)
         topBars.addArrangedSubview(errorBox)
         topGlass.material = .headerView
         topGlass.blendingMode = .withinWindow
@@ -295,13 +279,13 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         stack.orientation = .vertical
         stack.spacing = 0
         stack.distribution = .fill
-        for v in [replaceBar, errorBox, main, status, sep, statusRow] as [NSView] {
+        for v in [findBar, errorBox, main, status, sep, statusRow] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
         }
         for v in [main, status] as [NSView] {
             v.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
-        for v in [replaceBar, errorBox] as [NSView] {
+        for v in [findBar, errorBox] as [NSView] {
             v.widthAnchor.constraint(equalTo: topBars.widthAnchor).isActive = true
         }
         sep.widthAnchor.constraint(equalTo: status.widthAnchor).isActive = true
@@ -426,6 +410,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             let options = NSMenu(title: "Search Options")
             options.addItem(withTitle: "Regular Expression", action: #selector(toggleRegex(_:)), keyEquivalent: "").target = self
             options.addItem(withTitle: "Match Case", action: #selector(toggleMatchCase(_:)), keyEquivalent: "").target = self
+            options.addItem(withTitle: "Whole Words", action: #selector(toggleWholeWord(_:)), keyEquivalent: "").target = self
             options.addItem(.separator())
             options.addItem(withTitle: "Find and Replace…", action: #selector(showReplace(_:)), keyEquivalent: "").target = self
             item.searchField.searchMenuTemplate = options
@@ -471,7 +456,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             window?.makeFirstResponder(tree)
         }
         matches = []; textMatches = []; matchIndex = -1
-        if !(searchField?.stringValue.isEmpty ?? true) { runSearch(jump: false) }
+        if !query.isEmpty { runSearch(jump: false) }
         updateErrorBar()
         updateStatus()
         DispatchQueue.main.async { [weak self] in
@@ -722,7 +707,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         if doc.mode == .text { loadText() }   // the editor shows the model's new text
         tree.model = doc.model
         tree.model.isAttached(item) ? tree.reload(selecting: item) : tree.reload()
-        if !(searchField?.stringValue.isEmpty ?? true) { runSearch(jump: false) }
+        if !query.isEmpty { runSearch(jump: false) }
         updateStatus()
     }
 
@@ -835,7 +820,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         scheduleValidation()
         colored = IndexSet()
         if doc.syntax != nil { updateHighlighting() } else { highlightVisibleJSON() }
-        if !(searchField?.stringValue.isEmpty ?? true) { scheduleSearch(jump: false) }
+        if !query.isEmpty { scheduleSearch(jump: false) }
     }
 
     func textViewDidChangeSelection(_ notification: Notification) {
@@ -986,22 +971,57 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
 
     // MARK: Search
 
+    /// True for a document with no text (a new one nobody has typed in).
+    var isTextEmpty: Bool { textView == nil || textView.string.isEmpty }
+
+    /// What's being searched for: the bar's find field while the bar is open, else the toolbar's.
+    var query: String { barOpen ? findBar.findField.stringValue : (searchField?.stringValue ?? "") }
+
     func controlTextDidChange(_ note: Notification) {
-        guard (note.object as? NSSearchField) === searchField else { return }
-        scheduleSearch(jump: true)
+        let o = note.object as AnyObject?
+        if o === findBar.findField {
+            searchField?.stringValue = findBar.findField.stringValue   // the toolbar field follows
+            scheduleSearch(jump: true)
+        } else if o === findBar.replaceField {
+            lastReplaceNote = nil
+            updatePreview()
+        } else if o === searchField {
+            scheduleSearch(jump: true)
+        }
+    }
+
+    func controlTextDidBeginEditing(_ note: Notification) { barFocusChanged() }
+    func controlTextDidEndEditing(_ note: Notification) { DispatchQueue.main.async { self.barFocusChanged() } }
+
+    /// Lights up the bar field being typed in.
+    private func barFocusChanged() {
+        let editor = window?.firstResponder as? NSTextView
+        let editing = editor?.isFieldEditor == true ? editor?.delegate as AnyObject? : nil
+        findBar.findBox.isFocused = editing === findBar.findField
+        findBar.replaceBox.isFocused = editing === findBar.replaceField
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
-        if control === replaceField {
-            if sel == #selector(NSResponder.insertNewline(_:)) {
-                NSEvent.modifierFlags.contains(.option) ? replaceAll(nil) : replaceOne(nil)
+        let newline = sel == #selector(NSResponder.insertNewline(_:))
+        let altNewline = sel == #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:))   // ⌥Return
+        let cancel = sel == #selector(NSResponder.cancelOperation(_:))
+        if control === findBar.replaceField {
+            if altNewline || (newline && NSEvent.modifierFlags.contains(.option)) { replaceAll(nil); return true }
+            if newline { replaceOne(nil); return true }
+            if cancel { hideReplace(nil); return true }
+            return false
+        }
+        if control === findBar.findField {
+            if newline || altNewline {
+                if let w = searchWork, !w.isCancelled { w.cancel(); runSearch(jump: true) }
+                else if NSEvent.modifierFlags.contains(.shift) { findPrevious(nil) } else { findNext(nil) }
                 return true
             }
-            if sel == #selector(NSResponder.cancelOperation(_:)) { hideReplace(nil); return true }
+            if cancel { hideReplace(nil); return true }
             return false
         }
         guard control === searchField else { return false }
-        if sel == #selector(NSResponder.insertNewline(_:)) {
+        if newline {
             if let w = searchWork, !w.isCancelled {
                 w.cancel()
                 runSearch(jump: true)
@@ -1012,8 +1032,8 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             }
             return true
         }
-        if sel == #selector(NSResponder.cancelOperation(_:)) && (searchField?.stringValue.isEmpty ?? true) {
-            if !replaceBar.isHidden { hideReplace(nil) } else { focusContent() }
+        if cancel && (searchField?.stringValue.isEmpty ?? true) {
+            focusContent()
             return true
         }
         return false
@@ -1037,7 +1057,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
 
     private func runSearch(jump: Bool) {
         lastReplaceNote = nil
-        finder = Finder(searchField?.stringValue ?? "")
+        finder = Finder(query)
         let f = finder
         if doc.mode == .tree {
             tree.highlight = f.re
@@ -1105,7 +1125,8 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
 
     /// What the search field shows at its end: "3 of 12", "0", or nothing with no query.
     var searchCountText: String {
-        guard let q = searchField?.stringValue, !q.isEmpty else { return "" }
+        let q = query
+        guard !q.isEmpty else { return "" }
         if finder.error != nil && finder.text == q { return "" }
         let c = matchCount
         if c == 0 { return "0" }
@@ -1126,6 +1147,11 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     }
 
     @objc func showFind(_ sender: Any?) {
+        if barOpen {   // the bar's field is the search field while it's open
+            window?.makeFirstResponder(findBar.findField)
+            findBar.findField.selectText(nil)
+            return
+        }
         guard let item = searchItem else { return }
         item.beginSearchInteraction()
         searchField?.selectText(nil)
@@ -1140,7 +1166,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     }
 
     override func cancelOperation(_ sender: Any?) {
-        if !replaceBar.isHidden { hideReplace(nil); return }
+        if barOpen { hideReplace(nil); return }
         if let f = searchField, !f.stringValue.isEmpty {
             f.stringValue = ""
             runSearch(jump: false)
@@ -1150,20 +1176,26 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     // MARK: Search options and replace
 
     private func optionsChanged() {
-        regexToggle.state = Finder.useRegex ? .on : .off
-        caseToggle.state = Finder.matchCase ? .on : .off
-        searchField?.placeholderString = Finder.useRegex ? "Search (regex)" : "Search keys and values"
-        if !(searchField?.stringValue.isEmpty ?? true) { runSearch(jump: false) }
+        syncOptions()
         for case let wc as DocWindowController in NSDocumentController.shared.documents.flatMap(\.windowControllers) where wc !== self {
             wc.syncOptions()
         }
     }
 
     fileprivate func syncOptions() {
-        regexToggle.state = Finder.useRegex ? .on : .off
-        caseToggle.state = Finder.matchCase ? .on : .off
-        searchField?.placeholderString = Finder.useRegex ? "Search (regex)" : "Search keys and values"
-        if !(searchField?.stringValue.isEmpty ?? true) { runSearch(jump: false) }
+        syncChips()
+        if !query.isEmpty { runSearch(jump: false) } else { updatePreview() }
+    }
+
+    private func syncChips() {
+        findBar.caseToggle.isOn = Finder.matchCase
+        findBar.wordToggle.isOn = Finder.wholeWord
+        findBar.regexToggle.isOn = Finder.useRegex
+        findBar.preserveToggle.isOn = Finder.preserveCase
+        findBar.findBox.field.placeholderAttributedString = NSAttributedString(
+            string: Finder.useRegex ? "Find (regular expression)" : Finder.wholeWord ? "Find whole words" : "Find",
+            attributes: [.foregroundColor: RowRenderer.shared.theme.dim, .font: findBar.findField.font ?? NSFont.systemFont(ofSize: 13)])
+        searchField?.placeholderString = Finder.useRegex ? "Search (regex)" : "Search"
     }
 
     @objc func toggleRegex(_ sender: Any?) {
@@ -1176,27 +1208,111 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         optionsChanged()
     }
 
-    @objc func showReplace(_ sender: Any?) {
-        regexToggle.state = Finder.useRegex ? .on : .off
-        caseToggle.state = Finder.matchCase ? .on : .off
-        replaceBar.isHidden = false
-        editorArea.needsLayout = true
-        if searchField?.stringValue.isEmpty ?? true {
-            showFind(nil)
-        } else {
-            window?.makeFirstResponder(replaceField)
+    @objc func toggleWholeWord(_ sender: Any?) {
+        Finder.wholeWord.toggle()
+        optionsChanged()
+    }
+
+    @objc func togglePreserveCase(_ sender: Any?) {
+        Finder.preserveCase.toggle()
+        optionsChanged()
+    }
+
+    /// The selection, if it's something worth searching for (one line, not too long).
+    private var selectionQuery: String? { selectionQuery(keepingCurrentMatch: false) }
+
+    private func selectionQuery(keepingCurrentMatch: Bool) -> String? {
+        guard doc.mode == .text, textLoaded else { return nil }
+        let r = textView.selectedRange()
+        guard r.length > 0 && r.length <= 400 else { return nil }
+        // The selection is just the match you're on: keep the search as it is (it may be a pattern).
+        if keepingCurrentMatch && !query.isEmpty && finder.text == query && textMatches.contains(r) { return nil }
+        let s = (textView.string as NSString).substring(with: r)
+        guard !s.contains("\n") else { return nil }
+        return Finder.useRegex ? NSRegularExpression.escapedPattern(for: s) : s
+    }
+
+    /// Search for the selected text (⌘E).
+    @objc func useSelectionForFind(_ sender: Any?) {
+        guard let q = selectionQuery else { NSSound.beep(); return }
+        if barOpen { findBar.findField.stringValue = q }
+        searchField?.stringValue = q
+        runSearch(jump: false)
+        if let i = textMatches.firstIndex(where: { $0.location == textView.selectedRange().location }) {
+            matchIndex = i
+            updateStatus()
         }
     }
 
+    /// Opens Find & Replace (⇧⌘F). A selection becomes the search; with something to search for
+    /// the cursor goes to Replace, otherwise to Find. Pressed again, it goes back to Find.
+    @objc func showReplace(_ sender: Any?) {
+        let wasOpen = barOpen
+        let seed = selectionQuery(keepingCurrentMatch: true)
+        if !wasOpen {
+            findBar.findField.stringValue = searchField?.stringValue ?? ""
+            if let item = searchItem, item.searchField.currentEditor() != nil { item.endSearchInteraction() }
+            if #available(macOS 15.0, *) { searchItem?.isHidden = true }
+            findBar.alphaValue = 0
+            findBar.isHidden = false
+            editorArea.needsLayout = true
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.16
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                findBar.animator().alphaValue = 1
+            }
+        }
+        syncChips()
+        if let seed, seed != findBar.findField.stringValue {
+            findBar.findField.stringValue = seed
+            searchField?.stringValue = seed
+            searchWork?.cancel()
+            runSearch(jump: false)
+            if let i = textMatches.firstIndex(where: { $0.location == textView.selectedRange().location }) { matchIndex = i }
+        } else if !query.isEmpty {
+            runSearch(jump: false)
+        }
+        updateStatus()
+        let inFind = (window?.firstResponder as? NSTextView)?.delegate === findBar.findField
+        if query.isEmpty || (wasOpen && !inFind && seed == nil) {
+            window?.makeFirstResponder(findBar.findField)
+            findBar.findField.selectText(nil)
+        } else {
+            window?.makeFirstResponder(findBar.replaceField)
+            findBar.replaceField.selectText(nil)
+        }
+        barFocusChanged()
+    }
+
     @objc func hideReplace(_ sender: Any?) {
-        replaceBar.isHidden = true
+        guard barOpen else { return }
+        searchField?.stringValue = findBar.findField.stringValue
+        findBar.isHidden = true
+        if #available(macOS 15.0, *) { searchItem?.isHidden = false }
         editorArea.needsLayout = true
         focusContent()
+        updateStatus()
     }
 
     private var canReplace: Bool {
         guard finder.re != nil, matchCount > 0 else { return false }
         return doc.mode == .text ? textView.isEditable : doc.model.isValid
+    }
+
+    /// The bar's "foo → bar" for the current match.
+    private func updatePreview() {
+        guard barOpen else { return }
+        guard doc.mode == .text, matchIndex >= 0, matchIndex < textMatches.count, let re = finder.re else {
+            findBar.setPreview(match: nil, becomes: nil)
+            return
+        }
+        let s = textView.string, r = textMatches[matchIndex]
+        guard NSMaxRange(r) <= (s as NSString).length, let m = re.firstMatch(in: s, range: r) else {
+            findBar.setPreview(match: nil, becomes: nil)
+            return
+        }
+        findBar.setPreview(match: (s as NSString).substring(with: m.range),
+                           becomes: finder.replacement(for: m, in: s, with: replaceField.stringValue))
     }
 
     @objc func replaceOne(_ sender: Any?) {
@@ -1209,7 +1325,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             let s = textView.string
             let new: String
             if let re = finder.re, let m = re.firstMatch(in: s, range: range) {
-                new = finder.regex ? re.replacementString(for: m, in: s, offset: 0, template: r) : r
+                new = finder.replacement(for: m, in: s, with: r)
             } else {
                 new = r
             }
@@ -1218,12 +1334,15 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
                 textView.didChangeText()
                 textUndo.setActionName("Replace")
             }
+            searchWork?.cancel()
             runSearch(jump: false)
-            textView.setSelectedRange(NSRange(location: range.location + (new as NSString).length, length: 0))
-            if let next = textMatches.firstIndex(where: { $0.location >= range.location + (new as NSString).length }) {
+            let after = range.location + (new as NSString).length
+            textView.setSelectedRange(NSRange(location: after, length: 0))
+            if let next = textMatches.firstIndex(where: { $0.location >= after }) ?? (textMatches.isEmpty ? nil : 0) {
                 matchIndex = next
                 goToMatch()
             }
+            if textMatches.isEmpty { findBar.flash("All replaced") }
             return
         }
         let m = doc.model
@@ -1254,19 +1373,24 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         guard canReplace else { NSSound.beep(); return }
         let r = replaceField.stringValue
         if doc.mode == .text {
-            guard let re = finder.re else { return }
             let s = textView.string
+            guard let (out, count) = finder.replacingAll(in: s, with: r) else { return }
             let full = NSRange(location: 0, length: (s as NSString).length)
-            let count = re.numberOfMatches(in: s, range: full)
-            let template = finder.regex ? r : NSRegularExpression.escapedTemplate(for: r)
-            let out = re.stringByReplacingMatches(in: s, range: full, withTemplate: template)
+            let keep = textView.selectedRange().location
+            let scroll = textScroll.contentView.bounds.origin
             if textView.shouldChangeText(in: full, replacementString: out) {
                 textView.replaceCharacters(in: full, with: out)
                 textView.didChangeText()
                 textUndo.setActionName("Replace All")
             }
+            // Stay where you were rather than jumping to the end of the new text.
+            textView.setSelectedRange(NSRange(location: min(keep, (out as NSString).length), length: 0))
+            textScroll.contentView.scroll(to: scroll)
+            textScroll.reflectScrolledClipView(textScroll.contentView)
             runSearch(jump: false)
-            lastReplaceNote = "Replaced \(count.formatted())"
+            let note = "Replaced \(count.formatted()) \(count == 1 ? "match" : "matches")"
+            lastReplaceNote = note
+            findBar.flash(note)
             updateStatus()
             return
         }
@@ -1299,7 +1423,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         }
         if let note = lastReplaceNote {
             right = note
-        } else if let q = searchField?.stringValue, !q.isEmpty {
+        } else if case let q = query, !q.isEmpty {
             let c = matchCount
             if let e = finder.error, finder.text == q {
                 right = e
@@ -1319,6 +1443,34 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         pathLabel.stringValue = left
         infoLabel.stringValue = right
         (searchField as? CountingSearchField)?.countText = searchCountText
+        updateFindUI()
+    }
+
+    /// The bar's count and preview, the buttons' states, and the match highlights in the text.
+    private func updateFindUI() {
+        let q = query
+        let tv = textView as? DropTextView
+        if doc.mode == .text, !q.isEmpty, finder.text == q, finder.re != nil {
+            tv?.setFindMatches(textMatches, current: matchIndex >= 0 && matchIndex < textMatches.count ? textMatches[matchIndex] : nil)
+        } else {
+            tv?.setFindMatches([], current: nil)
+        }
+        guard barOpen else { return }
+        if q.isEmpty {
+            findBar.setCount("", problem: false)
+        } else if let e = finder.error, finder.text == q {
+            findBar.setCount(e, problem: true)
+        } else if matchCount == 0 {
+            findBar.setCount(searchWork == nil ? "No results" : "", problem: searchWork == nil)
+        } else {
+            findBar.setCount(searchCountText, problem: false)
+        }
+        let has = matchCount > 0
+        findBar.previous.isEnabled = has
+        findBar.next.isEnabled = has
+        findBar.replaceOne.isEnabled = canReplace
+        findBar.replaceAll.isEnabled = canReplace
+        updatePreview()
     }
 
     // MARK: Compare
@@ -1383,15 +1535,8 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         editorArea.edge.tint = t.background
         topGlass.isHidden = !clear
         topTint.color = t.gutter
-        replaceField.drawsBackground = true
-        replaceField.backgroundColor = clear ? t.foreground.withAlphaComponent(0.06) : t.background
-        replaceField.textColor = t.foreground
-        replaceField.placeholderAttributedString = NSAttributedString(string: "Replace with", attributes: [
-            .foregroundColor: t.dim, .font: replaceField.font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize)])
-        for b in [regexToggle, caseToggle] {
-            b.attributedTitle = NSAttributedString(string: b.title, attributes: [
-                .foregroundColor: t.foreground, .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)])
-        }
+        findBar.apply(t)
+        syncChips()
         for sv in [treeScroll, textScroll] {
             sv.drawsBackground = !clear
             sv.backgroundColor = t.canvas
@@ -1520,7 +1665,15 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             if doc.isPlainText { return false }
             return doc.model.isValid || doc.mode == .text
         case #selector(findNext(_:)), #selector(findPrevious(_:)):
-            return !(searchField?.stringValue.isEmpty ?? true)
+            return !query.isEmpty
+        case #selector(useSelectionForFind(_:)):
+            return selectionQuery != nil
+        case #selector(toggleWholeWord(_:)):
+            item.state = Finder.wholeWord ? .on : .off
+            return true
+        case #selector(togglePreserveCase(_:)):
+            item.state = Finder.preserveCase ? .on : .off
+            return true
         case #selector(toggleFileSidebar(_:)):
             item.title = Settings.showSidebar ? "Hide Sidebar" : "Show Sidebar"
             return true
@@ -1531,7 +1684,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             item.state = Finder.matchCase ? .on : .off
             return true
         case #selector(replaceOne(_:)), #selector(replaceAll(_:)):
-            return !replaceBar.isHidden && canReplace
+            return barOpen && canReplace
         case #selector(showError(_:)):
             return currentError != nil
         default:

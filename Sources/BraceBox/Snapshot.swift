@@ -84,7 +84,7 @@ enum Snapshot {
         }
         if args.contains("--regex") { Finder.useRegex = true }
         if let q = value("--search") { wc.searchFor(q) }
-        if let r = value("--replace") { wc.showReplace(nil); wc.replaceField.stringValue = r }
+        if let r = value("--replace") { wc.showReplace(nil); wc.replaceField.stringValue = r; wc.updateStatus() }
         w.contentView?.layoutSubtreeIfNeeded()
         if let dy = value("--scroll").flatMap(Double.init) {
             let sv = wc.textScroll.isHidden ? (wc.tree.enclosingScrollView ?? wc.textScroll) : wc.textScroll

@@ -344,6 +344,32 @@ final class TextFolding: NSObject, NSLayoutManagerDelegate {
         if folded.count != before { changed(nil) }
     }
 
+    /// Opens the folds shown on the lines that `r` touches (a folded block's header line runs on
+    /// through its closing line), so an edit there happens with the text in plain view. Folds
+    /// nested inside them stay folded. Returns true if anything opened.
+    @discardableResult
+    func unfoldLines(touching r: NSRange) -> Bool {
+        guard !hidden.isEmpty, let s = textView?.string as NSString? else { return false }
+        let len = s.length
+        let start = min(max(0, r.location), len), end = min(max(start, NSMaxRange(r)), len)
+        var span = s.lineRange(for: NSRange(location: start, length: end - start))
+        var opened: [NSRange] = []
+        while true {
+            // A fold ending exactly where the span starts still shares its closing line with it.
+            let probe = NSRange(location: max(0, span.location - 1), length: span.length + (span.location > 0 ? 1 : 0))
+            let hit = hidden(in: probe).filter { !opened.contains($0) }
+            if hit.isEmpty { break }
+            opened += hit
+            var u = span
+            for h in hit { u = NSUnionRange(u, h) }
+            span = s.lineRange(for: NSRange(location: u.location, length: min(NSMaxRange(u), len) - u.location))
+        }
+        guard !opened.isEmpty else { return false }
+        folded.removeAll { opened.contains($0) }
+        changed(span)
+        return true
+    }
+
     /// Text was replaced at `range` (its new extent) with `delta` more characters: folds after it
     /// move, folds it touches open.
     func textEdited(_ range: NSRange, delta: Int) {
