@@ -1,0 +1,127 @@
+import AppKit
+
+/// Line numbers for the plain-text editor. Line starts are scanned lazily and only as far as
+/// needed, and an edit only invalidates lines after it, so huge files stay responsive.
+final class TextRuler: NSRulerView {
+    weak var textView: NSTextView?
+    private var starts: [Int] = [0]
+    private var scanned = 0
+
+    init(scrollView: NSScrollView, textView: NSTextView) {
+        self.textView = textView
+        super.init(scrollView: scrollView, orientation: .verticalRuler)
+        clipsToBounds = true
+        clientView = textView
+        ruleThickness = 44
+    }
+    required init(coder: NSCoder) { fatalError() }
+
+    override var isFlipped: Bool { true }
+
+    func reset() {
+        starts = [0]
+        scanned = 0
+        needsDisplay = true
+    }
+
+    func invalidate(from loc: Int) {
+        var lo = 0, hi = starts.count
+        while lo < hi {
+            let mid = (lo + hi) >> 1
+            if starts[mid] <= loc { lo = mid + 1 } else { hi = mid }
+        }
+        if lo < starts.count { starts.removeSubrange(lo...) }
+        scanned = min(scanned, loc)
+        needsDisplay = true
+    }
+
+    private func scan(to target: Int) {
+        guard let s = textView?.textStorage?.mutableString else { return }
+        let t = min(target, s.length)
+        guard scanned < t else { return }
+        let chunk = 1 << 16
+        var buf = [unichar](repeating: 0, count: chunk)
+        var pos = scanned
+        while pos < t {
+            let n = min(chunk, s.length - pos)
+            buf.withUnsafeMutableBufferPointer { s.getCharacters($0.baseAddress!, range: NSRange(location: pos, length: n)) }
+            for i in 0..<n where buf[i] == 10 { starts.append(pos + i + 1) }
+            pos += n
+        }
+        scanned = pos
+    }
+
+    /// Zero-based line index containing UTF-16 offset `loc`.
+    func lineIndex(of loc: Int) -> Int {
+        scan(to: loc + 1)
+        var lo = 0, hi = starts.count - 1
+        while lo < hi {
+            let mid = (lo + hi + 1) >> 1
+            if starts[mid] <= loc { lo = mid } else { hi = mid - 1 }
+        }
+        return lo
+    }
+
+    func lineStart(_ index: Int) -> Int { index < starts.count ? starts[index] : starts[starts.count - 1] }
+
+    var lineCount: Int? {
+        guard let s = textView?.textStorage?.mutableString else { return nil }
+        scan(to: s.length)
+        return starts.count
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        RowRenderer.shared.theme.canvas.setFill()
+        dirtyRect.fill()
+        RowRenderer.shared.theme.gutter.setFill()
+        dirtyRect.fill(using: .sourceOver)
+        drawHashMarksAndLabels(in: dirtyRect)
+    }
+
+    override func drawHashMarksAndLabels(in rect: NSRect) {
+        guard let tv = textView, let lm = tv.layoutManager, let tc = tv.textContainer, let s = tv.textStorage?.mutableString else { return }
+        let len = s.length
+        let vis = tv.visibleRect
+        let glyphs = lm.glyphRange(forBoundingRect: NSRect(x: 0, y: vis.minY, width: max(vis.maxX, 1), height: vis.height), in: tc)
+        let chars = lm.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        let end = NSMaxRange(chars)
+        scan(to: end + 1)
+        let font = NSFont.monospacedDigitSystemFont(ofSize: max(8, (tv.font?.pointSize ?? 12) - 1), weight: .regular)
+        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: RowRenderer.shared.theme.dim]
+        let origin = tv.textContainerOrigin
+        var li = lineIndex(of: chars.location)
+        var widest: CGFloat = 0
+        while li < starts.count {
+            let st = starts[li]
+            if st > end || st > len { break }
+            var frag: NSRect
+            if st == len {
+                frag = lm.extraLineFragmentRect
+                if frag.height == 0 { break }
+            } else {
+                frag = lm.lineFragmentRect(forGlyphAt: lm.glyphIndexForCharacter(at: st), effectiveRange: nil)
+            }
+            let y = convert(NSPoint(x: 0, y: frag.minY + origin.y), from: tv).y
+            let label = String(li + 1) as NSString
+            let size = label.size(withAttributes: attrs)
+            widest = max(widest, size.width)
+            label.draw(at: NSPoint(x: ruleThickness - 10 - size.width, y: y + (frag.height - size.height) / 2), withAttributes: attrs)
+            li += 1
+        }
+        let needed = ceil(max(widest, ("00000" as NSString).size(withAttributes: attrs).width) + 18)
+        if needed > ruleThickness + 0.5 {
+            DispatchQueue.main.async { self.setThickness(needed) }
+        }
+    }
+}
+
+extension NSRulerView {
+    /// Changes the width and keeps content that was scrolled fully left fully visible (the
+    /// scroll view expresses the ruler as a content inset, which a plain width change leaves stale).
+    func setThickness(_ t: CGFloat) {
+        guard abs(t - ruleThickness) > 0.5 else { return }
+        guard let sv = scrollView else { ruleThickness = t; return }
+        ruleThickness = t
+        sv.pinLeftEdge()
+    }
+}

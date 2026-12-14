@@ -1,0 +1,16 @@
+# Build output
+.build/
+build/
+dist/
+.swiftpm/
+*.xcodeproj
+
+# macOS
+.DS_Store
+
+# Local tool settings
+.claude/settings.local.json
+.claude/launch.json
+
+# Personal signing choice
+scripts/signing.local

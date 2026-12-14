@@ -1,0 +1,152 @@
+import AppKit
+
+/// Renders a document window offscreen to a PNG: `BraceBox --snapshot file out.png [--dark]
+/// [--fold] [--search q] [--text] [--diff other.json] [--edit]`. Used to check the UI in CI-like
+/// settings without screen access.
+enum Snapshot {
+    @MainActor
+    static func run(_ args: [String]) -> Int32 {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        app.appearance = NSAppearance(named: args.contains("--dark") ? .darkAqua : .aqua)
+        let url = URL(fileURLWithPath: args[0]), out = URL(fileURLWithPath: args[1])
+        func value(_ flag: String) -> String? {
+            guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }
+            return args[i + 1]
+        }
+
+        // Theme and font for this render only (nothing is saved).
+        RowRenderer.shared.configure(family: value("--font") ?? "", size: CGFloat(Double(value("--size") ?? "") ?? 12),
+                                     theme: Theme.named(value("--theme")))
+        if args.contains("--settings") {
+            // --custom: show an editable copy of the --theme (removed again afterwards).
+            var temp: Theme?
+            let savedTheme = UserDefaults.standard.string(forKey: "Theme")
+            if args.contains("--custom") {
+                var t = RowRenderer.shared.theme.copy(named: "My Theme")
+                t.opacity = 0.7
+                t.frosted = true
+                ThemeStore.put(t)
+                Settings.themeID = t.id
+                temp = t
+            }
+            defer {
+                if let temp { ThemeStore.remove(temp.id) }
+                if args.contains("--custom") { UserDefaults.standard.set(savedTheme, forKey: "Theme") }
+            }
+            let wc = SettingsWindowController.shared
+            if value("--settings") == "themes" { wc.show(.themes, animate: false) }
+            wc.window?.contentView?.layoutSubtreeIfNeeded()
+            return save(wc.window!, to: out)
+        }
+        if let other = value("--diff") {
+            do {
+                let l = try CLI.load(url), r = try CLI.load(URL(fileURLWithPath: other))
+                let result = DiffResult(left: l, right: r, leftName: url.lastPathComponent, rightName: (other as NSString).lastPathComponent)
+                let wc = DiffWindowController(result: result)
+                wc.window?.setFrame(NSRect(x: 0, y: 0, width: 1200, height: 700), display: false)
+                wc.window?.contentView?.layoutSubtreeIfNeeded()
+                wc.reload()
+                wc.go(to: Int(value("--block") ?? "0") ?? 0)
+                return save(wc.window!, to: out)
+            } catch { print(error); return 1 }
+        }
+
+        let doc = JSONDocument()
+        do { try doc.read(from: url, ofType: "public.json") } catch { print(error); return 1 }
+        doc.fileURL = url
+        doc.makeWindowControllers()
+        guard let wc = doc.controller, let w = wc.window else { return 1 }
+        w.setFrame(NSRect(x: 0, y: 0, width: 1000, height: 640), display: false)
+        w.contentView?.layoutSubtreeIfNeeded()
+        wc.tree.resize()
+        if args.contains("--fold") { wc.collapseAll(nil) }
+        if args.contains("--select") { wc.tree.selectRow(Int(value("--select") ?? "3") ?? 3) }
+        if args.contains("--edit") {
+            let m = doc.model
+            let n = m.rowItem[min(5, m.rowItem.count - 1)]
+            wc.tree.select(item: n)
+            wc.tree.beginInline(n, key: false)
+        }
+        if args.contains("--text") { wc.setMode(.text) }
+        if let n = value("--indent").flatMap(Int.init) {
+            let item = NSMenuItem()
+            item.tag = n
+            wc.setIndentation(item)
+            wc.window?.contentView?.layoutSubtreeIfNeeded()
+        }
+        if args.contains("--regex") { Finder.useRegex = true }
+        if let q = value("--search") { wc.searchFor(q) }
+        if let r = value("--replace") { wc.showReplace(nil); wc.replaceField.stringValue = r }
+        w.contentView?.layoutSubtreeIfNeeded()
+        return save(w, to: out)
+    }
+
+    @MainActor
+    private static func save(_ w: NSWindow, to out: URL) -> Int32 {
+        guard let view = w.contentView?.superview ?? w.contentView,
+              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return 1 }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        // Scroll views draw their documents into separate tiles that cacheDisplay skips; paint them in.
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        func paint(_ v: NSView) {
+            if v.isHidden { return }
+            if let clip = v as? NSClipView, let doc = clip.documentView {
+                let src = clip.documentVisibleRect
+                if src.width > 0, src.height > 0, let r = doc.bitmapImageRepForCachingDisplay(in: src) {
+                    doc.cacheDisplay(in: src, to: r)
+                    let image = NSImage(size: src.size)
+                    image.addRepresentation(r)
+                    let dst = clip.convert(src, from: doc)
+                    image.draw(in: view.convert(dst, from: clip))
+                }
+            }
+            v.subviews.forEach(paint)
+            if let s = v as? NSScrollView {   // rulers sit above the document
+                for ruler in [s.verticalRulerView].compactMap({ $0 }) where !ruler.isHidden {
+                    if let r = ruler.bitmapImageRepForCachingDisplay(in: ruler.bounds) {
+                        ruler.cacheDisplay(in: ruler.bounds, to: r)
+                        let image = NSImage(size: ruler.bounds.size)
+                        image.addRepresentation(r)
+                        image.draw(in: view.convert(ruler.bounds, from: ruler))
+                    }
+                }
+            }
+        }
+        paint(view)
+        NSGraphicsContext.restoreGraphicsState()
+        guard let png = rep.representation(using: .png, properties: [:]) else { return 1 }
+        do { try png.write(to: out) } catch { print(error); return 1 }
+        print("wrote \(out.path)")
+        // The toolbar doesn't render offscreen: draw the search field (with its count) on its own.
+        let docWindow = NSApp.windows.first { $0.windowController is DocWindowController }
+        if let f = docWindow?.toolbar?.items.compactMap({ ($0 as? NSSearchToolbarItem)?.searchField }).first,
+           !f.stringValue.isEmpty {
+            let host = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 40), styleMask: [.borderless], backing: .buffered, defer: false)
+            host.appearance = docWindow?.effectiveAppearance
+            let probe = CountingSearchField(frame: NSRect(x: 10, y: 6, width: 280, height: 28))
+            probe.stringValue = f.stringValue
+            probe.countText = (f as? CountingSearchField)?.countText ?? ""
+            host.contentView?.addSubview(probe)
+            let v = host.contentView!
+            if let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                v.cacheDisplay(in: v.bounds, to: r)
+                let fu = out.deletingPathExtension().appendingPathExtension("search.png")
+                try? r.representation(using: .png, properties: [:])?.write(to: fu)
+                print("wrote \(fu.path)")
+            }
+        }
+        return 0
+    }
+}
+
+extension DocWindowController {
+    /// Test hook: runs a search as if typed.
+    func searchFor(_ q: String) {
+        guard let item = window?.toolbar?.items.compactMap({ $0 as? NSSearchToolbarItem }).first else { return }
+        item.searchField.stringValue = q
+        controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: item.searchField))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+    }
+}
