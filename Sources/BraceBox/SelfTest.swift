@@ -329,6 +329,24 @@ enum SelfTest {
               && has("if", .keyword) && has("then", .keyword) && has("fi", .keyword) && has("'hi'", .string) && has("$name", .variable)
               && has("42", .number) && !toks.contains { $0.0 == "name" },
               "shell highlighting: comments, strings, $variables, keywords, numbers")
+        // Unified diffs: .diff/.patch (or the content) open as a highlighted Diff, never validated as JSON.
+        let patch = "diff --git a/f.json b/f.json\nindex 1..2 100644\n--- a/f.json\n+++ b/f.json\n@@ -1,3 +1,3 @@\n {\n--- \"a\": 1\n+++ \"a\": 2\n }\n"
+        try? Data(patch.utf8).write(to: pdir.appendingPathComponent("change.patch"))
+        try? Data(patch.utf8).write(to: pdir.appendingPathComponent("change"))
+        check(syn("change.patch") == .diff && syn("change") == .diff && syn("notes.txt") == nil, "diffs detected by .patch/.diff or by their content")
+        let dl = DiffFileHighlighter.lines(patch as NSString).map { (((patch as NSString).substring(with: $0.0)), $0.1) }
+        func dhas(_ t: String, _ k: DiffFileHighlighter.Kind) -> Bool { dl.contains { $0.0 == t && $0.1 == k } }
+        check(dhas("diff --git a/f.json b/f.json", .meta) && dhas("--- a/f.json", .file) && dhas("+++ b/f.json", .file) && dhas("@@ -1,3 +1,3 @@", .hunk)
+              && dhas("--- \"a\": 1", .removed) && dhas("+++ \"a\": 2", .added) && !dl.contains { $0.0 == " {" || $0.0 == " }" },
+              "diff highlighting: headers, hunks, and removed/added lines that look like headers")
+        let pd = JSONDocument()
+        try! pd.read(from: pdir.appendingPathComponent("change.patch"), ofType: "public.patch-file")
+        pd.makeWindowControllers()
+        pd.controller!.window?.layoutIfNeeded()
+        let tinted = pd.controller!.textView.layoutManager?.temporaryAttribute(.backgroundColor, atCharacterIndex: (patch as NSString).range(of: "+++ \"a").location, effectiveRange: nil) != nil
+        check(pd.isPlainText && pd.syntax == .diff && pd.controller!.statusInfo == "Diff" && !pd.controller!.errorBannerVisible && tinted,
+              "a .patch file opens as a highlighted Diff")
+        pd.close()
         let sh = JSONDocument()
         let shURL = pdir.appendingPathComponent("deploy")
         try! sh.read(from: shURL, ofType: "public.plain-text")

@@ -663,21 +663,33 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     func updateHighlighting(now: Bool = false) {
         highlightWork?.cancel()
         guard textLoaded, document != nil else { return }
-        guard doc.syntax == .shell else {
+        guard let syntax = doc.syntax else {
             if now { colored = IndexSet() }
             if now, let lm = textView.layoutManager, let len = textView.textStorage?.length {
                 lm.removeTemporaryAttribute(.foregroundColor, forCharacterRange: NSRange(location: 0, length: len))
+                lm.removeTemporaryAttribute(.backgroundColor, forCharacterRange: NSRange(location: 0, length: len))
             }
             highlightVisibleJSON()
             return
         }
-        if now { ShellHighlighter.apply(to: textView, theme: RowRenderer.shared.theme); return }
-        let w = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            ShellHighlighter.apply(to: self.textView, theme: RowRenderer.shared.theme)
+        func run() {
+            switch syntax {
+            case .shell: ShellHighlighter.apply(to: textView, theme: RowRenderer.shared.theme)
+            case .diff: DiffFileHighlighter.apply(to: textView, theme: RowRenderer.shared.theme)
+            }
         }
+        if now { run(); return }
+        let w = DispatchWorkItem { [weak self] in self?.updateHighlightingNow() }
         highlightWork = w
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: w)
+    }
+
+    private func updateHighlightingNow() {
+        guard textLoaded, document != nil, let syntax = doc.syntax else { return }
+        switch syntax {
+        case .shell: ShellHighlighter.apply(to: textView, theme: RowRenderer.shared.theme)
+        case .diff: DiffFileHighlighter.apply(to: textView, theme: RowRenderer.shared.theme)
+        }
     }
 
     /// Colors the JSON on screen (plus half a screen either side). Called on scroll, edits and resize.
