@@ -407,6 +407,10 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         case .saveState:
             let item = NSToolbarItem(itemIdentifier: id)
             savePill.onClick = { [weak self] pill in self?.showSaveMenu(pill) }
+            savePill.onVisibilityChange = { [weak item] visible in
+                if #available(macOS 15.0, *) { item?.isHidden = !visible }
+            }
+            if #available(macOS 15.0, *) { item.isHidden = savePill.state == .clean }
             item.view = savePill
             item.label = "Saved State"
             item.visibilityPriority = .high
@@ -416,7 +420,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             let item = NSToolbarItem(itemIdentifier: id)
             item.image = symbol("sidebar.left", "Sidebar")
             item.label = "Sidebar"
-            item.toolTip = "Show or hide the folder sidebar (⌃⌘S)"
+            item.toolTip = "Show or hide the folder sidebar (⌘D)"
             item.isBordered = true
             item.target = self
             item.action = #selector(toggleFileSidebar(_:))

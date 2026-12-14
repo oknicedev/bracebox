@@ -8,6 +8,9 @@ final class SaveStatePill: NSView {
 
     private(set) var state: State = .clean
     var onClick: ((SaveStatePill) -> Void)?
+    /// The pill has something to show (true) or has faded out (false): its toolbar item is shown or
+    /// hidden with it, so an empty slot doesn't sit in the toolbar (or widen a neighbour's capsule).
+    var onVisibilityChange: ((Bool) -> Void)?
     private var hideWork: DispatchWorkItem?
     private var hovering = false
     private var dotScale: CGFloat = 1
@@ -21,8 +24,11 @@ final class SaveStatePill: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    static let margin: CGFloat = 6
+
     override var intrinsicContentSize: NSSize {
-        NSSize(width: ceil(textSize.width) + 30, height: 22)
+        // `margin` on each side: room between the pill and the toolbar's own capsule around it.
+        NSSize(width: ceil(textSize.width) + 30 + 2 * Self.margin, height: 22)
     }
 
     private var title: String {
@@ -60,13 +66,19 @@ final class SaveStatePill: NSView {
             }
         }()
         let show: CGFloat = new == .clean ? 0 : 1
+        if new != .clean { onVisibilityChange?(true) }
+        let hideIfClean = { [weak self] in
+            guard let self, self.state == .clean else { return }
+            self.onVisibilityChange?(false)
+        }
         if animated {
-            NSAnimationContext.runAnimationGroup { c in
+            NSAnimationContext.runAnimationGroup({ c in
                 c.duration = new == .clean ? 0.45 : 0.18
                 animator().alphaValue = show
-            }
+            }, completionHandler: new == .clean ? hideIfClean : nil)
         } else {
             alphaValue = show
+            if new == .clean { hideIfClean() }
         }
         // The dot pops when the document first gets edited.
         if animated, case .edited = new, old == .clean || old == .saved { pop() }
@@ -91,7 +103,7 @@ final class SaveStatePill: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard state != .clean || alphaValue > 0, !title.isEmpty else { return }
-        let r = bounds.insetBy(dx: 0.5, dy: (bounds.height - 22) / 2 + 0.5)
+        let r = bounds.insetBy(dx: Self.margin + 0.5, dy: max(0.5, (bounds.height - 22) / 2 + 0.5))
         let capsule = NSBezierPath(roundedRect: r, xRadius: r.height / 2, yRadius: r.height / 2)
         tint.withAlphaComponent(hovering ? 0.24 : 0.15).setFill()
         capsule.fill()
@@ -102,9 +114,10 @@ final class SaveStatePill: NSView {
         let cy = r.midY, cx = r.minX + 12
         if state == .saved {   // a check mark
             let p = NSBezierPath()
+            // Flipped view: y grows downward, so the short stroke goes down and the long one up.
             p.move(to: NSPoint(x: cx - 3.5, y: cy))
-            p.line(to: NSPoint(x: cx - 1, y: cy - 2.8))
-            p.line(to: NSPoint(x: cx + 3.8, y: cy + 3))
+            p.line(to: NSPoint(x: cx - 1, y: cy + 2.8))
+            p.line(to: NSPoint(x: cx + 3.8, y: cy - 3))
             p.lineWidth = 1.8; p.lineCapStyle = .round; p.lineJoinStyle = .round
             tint.setStroke(); p.stroke()
         } else {

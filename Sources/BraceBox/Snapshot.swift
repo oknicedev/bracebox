@@ -97,6 +97,7 @@ enum Snapshot {
             tv.insertText("", replacementRange: gone)
             wc.changes.recomputeNow()
             wc.updateSavePill(animated: false)
+            if args.contains("--saved") { wc.savePill.set(.saved, animated: false) }   // the pill just after a save
             let pill = wc.savePill
             pill.setFrameSize(pill.intrinsicContentSize)
             pill.alphaValue = 1
