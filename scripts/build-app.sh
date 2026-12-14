@@ -46,5 +46,5 @@ if [[ "${1:-}" == "--install" ]]; then
   rm -rf "$DEST_DIR/BraceBox.app"
   cp -R "$APP" "$DEST_DIR/"
   open "$DEST_DIR/BraceBox.app"
-  echo "Installed to $DEST_DIR and launched. Open a JSON file to get going."
+  echo "Installed to $DEST_DIR and launched. Open a file to get going."
 fi

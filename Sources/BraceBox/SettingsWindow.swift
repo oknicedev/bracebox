@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 extension NSToolbarItem.Identifier {
     static let generalPane = Self("general")
     static let themesPane = Self("themes")
+    static let aboutPane = Self("about")
 }
 
 /// Settings (⌘,). General: font, size, tabs, default app. Themes: pick, create and edit themes.
@@ -11,7 +12,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTo
     NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
     static let shared = SettingsWindowController()
 
-    enum Pane: String { case general, themes }
+    enum Pane: String { case general, themes, about }
 
     // General
     private let fontPopup = NSPopUpButton()
@@ -38,6 +39,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTo
 
     private var generalView: NSView!
     private var themesView: NSView!
+    private var aboutView: AboutPane!
+    private var aboutItem: NSToolbarItem?
     private(set) var pane: Pane = .general
 
     private static let sample = """
@@ -60,6 +63,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTo
         w.delegate = self
         generalView = buildGeneral()
         themesView = buildThemes()
+        aboutView = AboutPane()
         let tb = NSToolbar(identifier: "BraceBoxSettings")
         tb.delegate = self
         tb.displayMode = .iconAndLabel
@@ -68,14 +72,41 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTo
         show(.general, animate: false)
         w.center()
         NotificationCenter.default.addObserver(self, selector: #selector(settingsChanged(_:)), name: .appearanceSettingsChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(updaterChanged(_:)), name: .updaterChanged, object: nil)
+    }
+
+    /// About's toolbar icon carries a red dot while an update is waiting.
+    @objc private func updaterChanged(_ note: Notification) {
+        aboutItem?.image = aboutIcon(dot: Updater.shared.available != nil)
+    }
+
+    private func aboutIcon(dot: Bool) -> NSImage {
+        let base = symbol("info.circle", "About")
+        guard dot else { return base }
+        let size = NSSize(width: 26, height: 24)
+        let img = NSImage(size: size, flipped: false) { rect in
+            let glyph = base.copy() as! NSImage
+            let g = NSRect(x: (rect.width - glyph.size.width) / 2, y: (rect.height - glyph.size.height) / 2,
+                           width: glyph.size.width, height: glyph.size.height)
+            glyph.isTemplate = false
+            glyph.draw(in: g)
+            NSColor.secondaryLabelColor.set()
+            g.fill(using: .sourceAtop)
+            let d: CGFloat = 8
+            NSColor.systemRed.setFill()
+            NSBezierPath(ovalIn: NSRect(x: rect.maxX - d - 1, y: rect.maxY - d - 1, width: d, height: d)).fill()
+            return true
+        }
+        img.accessibilityDescription = "About (update available)"
+        return img
     }
     required init?(coder: NSCoder) { fatalError() }
 
     // MARK: Panes
 
-    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [.generalPane, .themesPane] }
-    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [.generalPane, .themesPane] }
-    func toolbarSelectableItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [.generalPane, .themesPane] }
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [.generalPane, .themesPane, .aboutPane] }
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [.generalPane, .themesPane, .aboutPane] }
+    func toolbarSelectableItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [.generalPane, .themesPane, .aboutPane] }
 
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
         let item = NSToolbarItem(itemIdentifier: id)
@@ -84,6 +115,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTo
         if id == .generalPane {
             item.label = "General"
             item.image = symbol("gearshape", "General")
+        } else if id == .aboutPane {
+            item.label = "About"
+            item.image = aboutIcon(dot: Updater.shared.available != nil)
+            aboutItem = item
         } else {
             item.label = "Themes"
             item.image = symbol("paintpalette", "Themes")
@@ -91,14 +126,18 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTo
         return item
     }
 
-    @objc private func paneClicked(_ sender: NSToolbarItem) { show(sender.itemIdentifier == .themesPane ? .themes : .general) }
+    @objc private func paneClicked(_ sender: NSToolbarItem) { show(Pane(rawValue: sender.itemIdentifier.rawValue) ?? .general) }
 
     func show(_ p: Pane, animate: Bool = true) {
         guard let w = window else { return }
         pane = p
-        let v: NSView = p == .general ? generalView : themesView
-        w.toolbar?.selectedItemIdentifier = p == .general ? .generalPane : .themesPane
-        w.title = p == .general ? "General" : "Themes"
+        let v: NSView = p == .general ? generalView : p == .themes ? themesView : aboutView
+        w.toolbar?.selectedItemIdentifier = NSToolbarItem.Identifier(p.rawValue)
+        w.title = p == .general ? "General" : p == .themes ? "Themes" : "About"
+        if p == .about {
+            aboutView.refresh()
+            Updater.shared.checkIfStale()
+        }
         sync()
         v.layoutSubtreeIfNeeded()
         let size = v.fittingSize
