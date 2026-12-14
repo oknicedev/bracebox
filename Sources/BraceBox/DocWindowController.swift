@@ -407,10 +407,15 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         case .saveState:
             let item = NSToolbarItem(itemIdentifier: id)
             savePill.onClick = { [weak self] pill in self?.showSaveMenu(pill) }
-            savePill.onVisibilityChange = { [weak item] visible in
-                if #available(macOS 15.0, *) { item?.isHidden = !visible }
+            if #available(macOS 26.0, *) {
+                // No glass capsule of the toolbar's own: the pill draws its own, and the toolbar's
+                // would appear and vanish all at once around it. With none, the slot can stay put
+                // (1 pt wide when empty) and the pill's width animation is the whole story.
+                item.isBordered = false
+            } else if #available(macOS 15.0, *) {
+                savePill.onVisibilityChange = { [weak item] visible in item?.isHidden = !visible }
+                item.isHidden = savePill.state == .clean
             }
-            if #available(macOS 15.0, *) { item.isHidden = savePill.state == .clean }
             item.view = savePill
             item.label = "Saved State"
             item.visibilityPriority = .high

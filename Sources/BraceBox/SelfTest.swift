@@ -891,9 +891,13 @@ enum SelfTest {
             let tv = c.textView!, ns = { tv.string as NSString }
             func at(_ line: Int) -> Int { ns().range(of: "line \(line)\n").location }
             check(c.changes.marks.isEmpty && !d.isDocumentEdited && c.savePill.state == .clean, "changes: none when opened")
-            if #available(macOS 15.0, *) {
-                check(c.window?.toolbar?.items.first(where: { $0.itemIdentifier == .saveState })?.isHidden == true,
-                      "changes: no saved-state slot in the toolbar when opened")
+            if let item = c.window?.toolbar?.items.first(where: { $0.itemIdentifier == .saveState }) {
+                if #available(macOS 26.0, *) {
+                    check(!item.isBordered && !item.isHidden && c.savePill.intrinsicContentSize.width <= 1,
+                          "changes: the saved-state slot has no capsule of its own and is 1 pt wide when opened")
+                } else if #available(macOS 15.0, *) {
+                    check(item.isHidden, "changes: no saved-state slot in the toolbar when opened")
+                }
             }
             // The pill drawn before its toolbar slot has a size (the crash on ⌘S without changes):
             // nothing to draw, and no exception from a check mark through NaN points.
@@ -958,7 +962,8 @@ enum SelfTest {
             check(c.changes.marks == [M(line: 2, count: 1, kind: .modified, removed: 1), M(line: 9, count: 1, kind: .added), M(line: 30, count: 0, kind: .deleted, removed: 1)],
                   "changes: typing marks the changed, added and deleted lines (\(c.changes.marks))")
             check(d.isDocumentEdited && c.savePill.state == .edited(changes: 3, untitled: false), "changes: the pill says Edited · 3 changes")
-            if #available(macOS 15.0, *), let item = c.window?.toolbar?.items.first(where: { $0.itemIdentifier == .saveState }) {
+            if #available(macOS 15.0, *), !ProcessInfo.processInfo.isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: 26, minorVersion: 0, patchVersion: 0)),
+               let item = c.window?.toolbar?.items.first(where: { $0.itemIdentifier == .saveState }) {
                 check(!item.isHidden, "changes: the pill's toolbar slot shows while edited")
                 d.updateChangeCount(.changeCleared)
                 let fadeEnd = Date().addingTimeInterval(2)
