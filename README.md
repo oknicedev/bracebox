@@ -114,7 +114,7 @@ gives it null glyphs in bulk (no font lookups), a custom typesetter gives all of
 fragment, the closing line moves up beside its header, and drawing skips it. So a fold costs the same
 whatever its size.
 - **Unsaved changes, at a glance**: bars in the gutter mark lines added (teal) or changed (amber)
-  since the last save, and a pink notch shows where lines were deleted (a folded line with changes
+  since the last save; deleted lines are counted in the status bar (a folded line with changes
   inside gets a dot). The toolbar says **Edited · 3 changes**; click it to save, jump to the next
   or previous change (⌃⌥⌘↓ / ⌃⌥⌘↑) or revert. On save it turns into a teal **✓ Saved** and the bars
   fade away. Undo back to the saved text and the document is clean again. Open files with unsaved
