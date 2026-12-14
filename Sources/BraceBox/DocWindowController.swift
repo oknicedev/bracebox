@@ -1556,9 +1556,14 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     func windowDidBecomeKey(_ notification: Notification) {
         tree.needsDisplay = true
         (textView as? DropTextView)?.focusChanged()
-        sidebar.refresh()
-        sidebar.current = doc.fileURL
-        sidebar.revealCurrent()
+        if let url = doc.fileURL, let st = FileSidebar.handoff(for: url) {
+            FileSidebar.handoff = nil   // opened from a sidebar: look the same, don't scroll
+            sidebar.adopt(st, current: url)
+        } else {
+            sidebar.refresh()
+            sidebar.current = doc.fileURL
+            sidebar.revealCurrent()
+        }
         rememberFolder()
     }
 
@@ -1572,7 +1577,11 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     /// The sidebar shows the folder of this document; a new document shows the folder of the tab it
     /// was opened from, or else the last folder used.
     func updateSidebarRoot() {
-        if let url = doc.fileURL {
+        if let url = doc.fileURL, let st = FileSidebar.handoff(for: url),
+           FileSidebar.contains(st.root, url) {
+            sidebar.adopt(st, current: url)   // opened from a sidebar: same folder, same view
+            Settings.lastFolder = sidebar.root
+        } else if let url = doc.fileURL {
             let folder = url.deletingLastPathComponent()
             // Keep a folder the user browsed up to, as long as it still contains this file.
             if let r = sidebar.root, folder.standardizedFileURL.path.hasPrefix(r.standardizedFileURL.path) {
