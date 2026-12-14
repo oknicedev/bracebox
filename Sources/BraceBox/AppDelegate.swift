@@ -11,11 +11,25 @@ final class BraceDocumentController: NSDocumentController {
         if pendingOpens == 0 { body() } else { waiting.append(body) }
     }
 
+    /// The only open document, if it's a new one nobody has typed in: opening a file replaces it.
+    static func blankUntitled() -> JSONDocument? {
+        let docs = NSDocumentController.shared.documents
+        guard docs.count == 1, let d = docs.first as? JSONDocument, d.fileURL == nil, !d.isDocumentEdited else { return nil }
+        for case let wc as DocWindowController in d.windowControllers where wc.isTextEmpty == false { return nil }
+        return d
+    }
+
     override func openDocument(withContentsOf url: URL, display displayDocument: Bool,
                                completionHandler: @escaping (NSDocument?, Bool, (any Error)?) -> Void) {
         Self.pendingOpens += 1
+        let blank = displayDocument ? Self.blankUntitled() : nil
         super.openDocument(withContentsOf: url, display: displayDocument) { doc, wasOpen, error in
             completionHandler(doc, wasOpen, error)
+            // The blank document goes once the file is up (still blank, and not what was opened).
+            if let blank, let doc, doc !== blank, error == nil, blank.fileURL == nil, !blank.isDocumentEdited,
+               blank.windowControllers.allSatisfy({ ($0 as? DocWindowController)?.isTextEmpty != false }) {
+                blank.close()
+            }
             Self.pendingOpens -= 1
             if Self.pendingOpens == 0 {
                 let run = Self.waiting
@@ -107,7 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         ⌥⌘← / ⌥⌘→  collapse / expand all
 
         Everywhere
-        ⌘F  search    ⌘G / ⇧⌘G  next / previous match    ⌘L  go to line
+        ⌘F  search    ⇧⌘F  find and replace    ⌘G / ⇧⌘G  next / previous match    ⌘L  go to line
         ⌘3  plain text (no JSON checking)    ⌘+ / ⌘−  text size
         ⇧⌘K  compare with a file    ⌥⌘↑ / ⌥⌘↓  previous / next difference
         Drop a file on a window to open it; hold ⌥ to compare with it.
@@ -176,12 +190,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         findMenu.addItem(item("Find…", #selector(DocWindowController.showFind(_:)), "f"))
         findMenu.addItem(item("Find Next", #selector(DocWindowController.findNext(_:)), "g"))
         findMenu.addItem(item("Find Previous", #selector(DocWindowController.findPrevious(_:)), "g", [.command, .shift]))
-        findMenu.addItem(item("Find and Replace…", #selector(DocWindowController.showReplace(_:)), "f", [.command, .option]))
+        findMenu.addItem(item("Find and Replace…", #selector(DocWindowController.showReplace(_:)), "f", [.command, .shift]))
+        let altReplace = item("Find and Replace…", #selector(DocWindowController.showReplace(_:)), "f", [.command, .option])
+        altReplace.isHidden = true   // the old shortcut keeps working
+        altReplace.allowsKeyEquivalentWhenHidden = true
+        findMenu.addItem(altReplace)
+        findMenu.addItem(item("Use Selection for Find", #selector(DocWindowController.useSelectionForFind(_:)), "e"))
         findMenu.addItem(item("Replace", #selector(DocWindowController.replaceOne(_:)), ""))
         findMenu.addItem(item("Replace All", #selector(DocWindowController.replaceAll(_:)), ""))
         findMenu.addItem(.separator())
-        findMenu.addItem(item("Regular Expression", #selector(DocWindowController.toggleRegex(_:)), "r", [.command, .option]))
         findMenu.addItem(item("Match Case", #selector(DocWindowController.toggleMatchCase(_:)), "c", [.command, .option, .shift]))
+        findMenu.addItem(item("Whole Words", #selector(DocWindowController.toggleWholeWord(_:)), "w", [.command, .option, .shift]))
+        findMenu.addItem(item("Regular Expression", #selector(DocWindowController.toggleRegex(_:)), "r", [.command, .option]))
+        findMenu.addItem(item("Preserve Case", #selector(DocWindowController.togglePreserveCase(_:)), ""))
         find.submenu = findMenu
         _ = submenu("Edit", [
             item("Undo", Selector(("undo:")), "z"),

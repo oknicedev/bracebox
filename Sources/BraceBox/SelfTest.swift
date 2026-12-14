@@ -6,6 +6,7 @@ enum SelfTest {
     @MainActor
     static func run(_ url: URL) -> Int32 {
         FileDrop.dryRun = true   // never put up "can't open" alerts on the user's screen
+        _ = BraceDocumentController()   // the first one made becomes NSDocumentController.shared
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.accessory)
         var failures = 0
@@ -124,6 +125,15 @@ enum SelfTest {
         Finder.matchCase = false
         check(!d2.model.search(Finder("OSLO")).nodes.isEmpty, "ignore case")
         check(Finder("a(", regex: true).error != nil, "invalid regex is reported")
+        let ww = Finder("user", regex: false, matchCase: false, wholeWord: true, preserveCase: false)
+        check(ww.matches("a user here") && ww.matches("user_x") == false && ww.matches("username") == false
+              && ww.matches("(user)"), "whole words")
+        check(Finder("us.r", regex: true, matchCase: false, wholeWord: true, preserveCase: false).matches("the user") , "whole words with a regex")
+        let pc = Finder("foo", regex: false, matchCase: false, wholeWord: false, preserveCase: true)
+        check(pc.replacingAll(in: "foo Foo FOO fOo", with: "bar")?.text == "bar Bar BAR bar"
+              && pc.replacingAll(in: "foo Foo FOO", with: "bar")?.count == 3, "preserve case")
+        let rx = Finder("(\\w+)@", regex: true, matchCase: false, wholeWord: false, preserveCase: false)
+        check(rx.replacingAll(in: "ab@ cd@", with: "<$1>")?.text == "<ab> <cd>", "regex Replace All with groups")
         // Text mode
         wc2.setMode(.text)
         Finder.useRegex = false
@@ -640,6 +650,27 @@ enum SelfTest {
             mwc.textView.insertText(" ", replacementRange: NSRange(location: 1, length: 0))
             check(f.hidden.first == NSRange(location: folded!.location + 1, length: folded!.length), "an edit before a fold moves it along")
             mwc.textView.undoManager?.undo()
+            // Typing on a folded block's line (after its } or a Return at its start) opens it first.
+            for (what, at) in [("a character after the }", { (h: NSRange) in NSMaxRange(h) + 1 }),
+                               ("Return at the line's start", { (h: NSRange) in (mwc.textView.string as NSString).lineRange(for: NSRange(location: h.location, length: 0)).location })] {
+                f.unfoldAll()
+                mwc.foldLine(streamLine)
+                guard let h = f.hidden.first else { check(false, "fold for typing test"); continue }
+                let loc = at(h)
+                let typed = what.hasPrefix("Return") ? "\n" : "x"
+                mwc.textView.setSelectedRange(NSRange(location: loc, length: 0))
+                mwc.textView.insertText(typed, replacementRange: mwc.textView.selectedRange())
+                let t2 = mwc.textView.string as NSString
+                lm.ensureLayout(for: mwc.textView.textContainer!)
+                let headerY = lm.lineFragmentRect(forGlyphAt: lm.glyphIndexForCharacter(at: t2.range(of: "\"stream\"").location), effectiveRange: nil).minY
+                let hlsY = lm.lineFragmentRect(forGlyphAt: lm.glyphIndexForCharacter(at: t2.range(of: "\"hls\"").location), effectiveRange: nil).minY
+                check(f.hidden.isEmpty && t2.substring(with: NSRange(location: loc, length: 1)) == typed && hlsY > headerY
+                      && mwc.textView.selectedRange().location == loc + 1,
+                      "typing \(what) of a folded block opens it, then types")
+                mwc.textView.undoManager?.undo()
+            }
+            f.unfoldAll()
+            mwc.foldLine(streamLine)
             // Search reveals folded matches.
             mwc.collapseAll(nil)
             mwc.searchFor("m.mpd")
@@ -822,6 +853,46 @@ enum SelfTest {
                   && edge.frame.height > (gwc.textScroll.contentInsets.top) && edge.hitTest(NSPoint(x: 5, y: 5)) == nil,
                   "the toolbar blur is a backdrop blur over the document, under the bars, and lets clicks through")
             gd.close()
+        }
+
+        // Opening a file replaces a lone new document nobody typed in, and leaves one with text alone.
+        if Bundle.main.bundleIdentifier == nil {
+            print("  skip  opening files through the document controller (run from BraceBox.app to test)")
+        } else if NSDocumentController.shared is BraceDocumentController {
+            let dc = NSDocumentController.shared
+            dc.documents.forEach { $0.close() }
+            func newDoc() -> JSONDocument {
+                let d = JSONDocument()
+                dc.addDocument(d)
+                d.makeWindowControllers()
+                d.showWindows()
+                return d
+            }
+            func open(_ u: URL) -> NSDocument? {
+                var done = false, got: NSDocument?
+                dc.openDocument(withContentsOf: u, display: true) { d, _, e in
+                    got = d; done = true
+                    if let e { print("  (open failed: \(e.localizedDescription))") }
+                }
+                let until = Date().addingTimeInterval(10)
+                while !done && Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+                return got
+            }
+            let blank = newDoc()
+            let first = open(url)
+            check(first != nil && !dc.documents.contains(blank) && dc.documents.count == 1,
+                  "opening a file closes the blank new document")
+            dc.documents.forEach { $0.close() }
+            let typed = newDoc()
+            typed.controller?.textView.insertText("notes", replacementRange: NSRange(location: 0, length: 0))
+            let second = open(url)
+            check(second != nil && dc.documents.contains(typed) && dc.documents.count == 2,
+                  "a new document with text in it stays open")
+            typed.controller?.textView.undoManager?.removeAllActions()
+            typed.updateChangeCount(.changeCleared)
+            dc.documents.forEach { $0.close() }
+        } else {
+            check(false, "the self-test runs with BraceBox's document controller")
         }
 
         print(failures == 0 ? "PASS" : "\(failures) FAILED")
