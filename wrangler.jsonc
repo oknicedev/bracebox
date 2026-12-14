@@ -1,7 +1,7 @@
 // bracebox.oknice.dev: a Cloudflare Workers static-assets site, like the other OK, nice! apps.
-// Every push to main is deployed by Workers Builds (Cloudflare's Git integration). For now it
-// serves the installer (site/install.sh) that the DMG's read-me and the release notes point to;
-// the landing page (site/index.html) is still to come.
+// Every push to main is deployed by Workers Builds (Cloudflare's Git integration), with build
+// command `node site/build.mjs`. Only index.html, og.jpg and install.sh (the installer the DMG's
+// read-me and the release notes point to) are served; site/.assetsignore keeps the rest out.
 {
   "name": "bracebox",
   "compatibility_date": "2026-12-01",

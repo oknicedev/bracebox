@@ -1,6 +1,7 @@
 // Draws BraceBox's artwork with Core Graphics.
 //   swift draw.swift icon <out.png>            1024×1024 app icon master
 //   swift draw.swift dmg  <out.png> <scale>    DMG window background (660×500 pt)
+//   swift draw.swift og   <out.png>            social preview for bracebox.oknice.dev (1200×630)
 import AppKit
 
 func color(_ hex: UInt32, _ a: CGFloat = 1) -> CGColor {
@@ -178,6 +179,40 @@ func drawDMG(_ c: CGContext, scale k: CGFloat) {
     c.move(to: P(230, 330)); c.addLine(to: P(430, 330)); c.strokePath()
 }
 
+// Social preview (1200×630): the icon on a pink-to-teal halftone, with the tagline.
+func drawOG(_ c: CGContext) {
+    let w: CGFloat = 1200, h: CGFloat = 630
+    c.drawLinearGradient(gradient([color(0x064A44), color(night), color(deep)]),
+                         start: CGPoint(x: 0, y: h), end: CGPoint(x: w, y: 0), options: [])
+    let spacing: CGFloat = 22
+    var row = 0
+    var y: CGFloat = 0
+    while y < h + spacing {
+        var x = row % 2 == 0 ? 0 : spacing / 2
+        while x < w + spacing {
+            let d = hypot(x - 300, y - 315) / 900
+            let wave = 0.5 + 0.5 * sin(Double(d) * 40)
+            let r = spacing * 0.3 * max(0, 1 - d) * (0.4 + 0.6 * wave)
+            if r > 0.5 {
+                c.setFillColor(color(blend(pink, teal, min(1, max(0, x / w))), 0.12 + 0.22 * (1 - d)))
+                c.fillEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
+            }
+            x += spacing
+        }
+        y += spacing; row += 1
+    }
+    c.saveGState(); c.translateBy(x: 60, y: 105); drawIcon(c, 420); c.restoreGState()
+    func text(_ s: String, _ size: CGFloat, _ weight: NSFont.Weight, _ hex: UInt32, _ a: CGFloat, _ x: CGFloat, _ y: CGFloat) {
+        NSAttributedString(string: s, attributes: [.font: NSFont.systemFont(ofSize: size, weight: weight),
+                                                   .foregroundColor: NSColor(cgColor: color(hex, a))!]).draw(at: CGPoint(x: x, y: y))
+    }
+    text("Big files.", 84, .heavy, pink, 0.7, 527, 340); text("Big files.", 84, .heavy, teal, 0.7, 533, 340)
+    text("Big files.", 84, .heavy, ink, 1, 530, 340)
+    text("No big deal.", 84, .heavy, amber, 1, 530, 240)
+    text("BraceBox · a fast, native Mac text editor", 26, .medium, ink, 0.7, 533, 180)
+    text("Opens 140 MB in about two seconds. Really gets JSON.", 22, .regular, ink, 0.5, 533, 140)
+}
+
 func render(_ size: CGSize, to path: String, _ draw: (CGContext) -> Void) {
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height),
                                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
@@ -197,5 +232,6 @@ case "icon": render(CGSize(width: 1024, height: 1024), to: args[2]) { drawIcon($
 case "dmg":
     let k = CGFloat(Double(args.count > 3 ? args[3] : "1") ?? 1)
     render(CGSize(width: 660 * k, height: 500 * k), to: args[2]) { drawDMG($0, scale: k) }
-default: print("usage: swift draw.swift icon|dmg <out.png> [scale]"); exit(1)
+case "og": render(CGSize(width: 1200, height: 630), to: args[2]) { drawOG($0) }
+default: print("usage: swift draw.swift icon|dmg|og <out.png> [scale]"); exit(1)
 }

@@ -130,6 +130,8 @@ whatever its size.
 
 ## Install
 
+Website, with a playable demo: **[bracebox.oknice.dev](https://bracebox.oknice.dev)**.
+
 Download **BraceBox.dmg** from the [latest release](https://github.com/oknicedev/bracebox/releases/latest)
 and drag BraceBox to Applications. Or, in Terminal (it checks the download and skips the macOS
 security dialog for this unnotarized build; [read the script](site/install.sh) first):
