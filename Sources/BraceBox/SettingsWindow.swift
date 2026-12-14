@@ -453,17 +453,25 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTo
 
     private var isAppBundle: Bool { Bundle.main.bundleURL.pathExtension == "app" }
 
-    /// Shows which app opens .json files now; the button is only offered when that isn't us.
+    /// The file types BraceBox offers to open by default.
+    private static let defaultTypes: [(UTType, String)] = [(.json, "JSON"), (UTType("public.patch-file") ?? .plainText, "diff and patch")]
+
+    private func isMine(_ url: URL?) -> Bool {
+        url.map { $0.standardizedFileURL == Bundle.main.bundleURL.standardizedFileURL ||
+                  Bundle(url: $0)?.bundleIdentifier == Bundle.main.bundleIdentifier } ?? false
+    }
+
+    /// Shows which app opens JSON and diff files now; the button is only offered when that isn't us.
     private func syncDefault() {
-        let current = NSWorkspace.shared.urlForApplication(toOpen: .json)
-        let mine = current.map { $0.standardizedFileURL == Bundle.main.bundleURL.standardizedFileURL ||
-                                 Bundle(url: $0)?.bundleIdentifier == Bundle.main.bundleIdentifier } ?? false
-        if mine {
-            defaultLabel.stringValue = "BraceBox is the default app for JSON files."
+        let others = Self.defaultTypes.filter { !isMine(NSWorkspace.shared.urlForApplication(toOpen: $0.0)) }
+        if others.isEmpty {
+            defaultLabel.stringValue = "BraceBox is the default app for JSON and diff files."
             defaultButton.isEnabled = false
         } else {
+            let (type, label) = others[0]
+            let current = NSWorkspace.shared.urlForApplication(toOpen: type)
             let name = current.map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") }
-            defaultLabel.stringValue = name.map { "JSON files open in \($0) now." } ?? "No app is set to open JSON files."
+            defaultLabel.stringValue = name.map { "\(label) files open in \($0) now." } ?? "No app is set to open \(label) files."
             defaultButton.isEnabled = isAppBundle
         }
     }
@@ -471,16 +479,25 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTo
     @objc private func makeDefault(_ sender: Any?) {
         defaultButton.isEnabled = false
         defaultLabel.stringValue = "Asking macOS…"
-        // macOS may ask the user to confirm the change.
-        NSWorkspace.shared.setDefaultApplication(at: Bundle.main.bundleURL, toOpen: .json) { [weak self] error in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.syncDefault()
-                if let error, (error as NSError).code != NSUserCancelledError {
-                    self.defaultLabel.stringValue = "Couldn’t change it: \(error.localizedDescription)"
+        // macOS may ask the user to confirm each change.
+        let pending = Self.defaultTypes.filter { !isMine(NSWorkspace.shared.urlForApplication(toOpen: $0.0)) }.map(\.0)
+        func next(_ rest: [UTType]) {
+            guard let type = rest.first else { syncDefault(); return }
+            NSWorkspace.shared.setDefaultApplication(at: Bundle.main.bundleURL, toOpen: type) { [weak self] error in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    if let error {
+                        self.syncDefault()
+                        if (error as NSError).code != NSUserCancelledError {
+                            self.defaultLabel.stringValue = "Couldn’t change it: \(error.localizedDescription)"
+                        }
+                    } else {
+                        next(Array(rest.dropFirst()))
+                    }
                 }
             }
         }
+        next(pending)
     }
 
     func windowDidBecomeKey(_ notification: Notification) { syncDefault() }

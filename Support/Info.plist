@@ -22,6 +22,20 @@
 		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
+			<string>Diff or Patch</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Default</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.patch-file</string>
+			</array>
+			<key>NSDocumentClass</key>
+			<string>JSONDocument</string>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
 			<string>Text or Data</string>
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>

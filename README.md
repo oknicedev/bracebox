@@ -41,7 +41,7 @@ AppKit, with no web views, and opens a 140 MB file in under a second.
   place, like Finder; open documents follow the rename), compare a file with the current one, show
   it in Finder or copy its path.
 - **Settings** (⌘,): General has the editor font (any installed monospaced family) and size, tabs,
-  and making BraceBox the default app for JSON. Themes lists the built-in themes (System, OK, nice!,
+  and making BraceBox the default app for JSON and diff files. Themes lists the built-in themes (System, OK, nice!,
   Frost, Paper, Midnight, Solarized Light/Dark, High Contrast) and your own: + makes an editable
   copy of the selected theme, where you set its name, light/dark window, eight colors, opacity and
   frosted glass. Changes show live in every window.
@@ -54,6 +54,8 @@ AppKit, with no web views, and opens a 140 MB file in under a second.
 - **Diff** two files (⇧⌘K from a document, ⌥⇧⌘K for any two files, or ⌥-drop a file onto a window).
   It's structural: object key order is ignored, arrays are aligned item by item, and changed values
   are highlighted. Unchanged runs collapse to a clickable line; ⌥⌘↑ / ⌥⌘↓ jumps between differences.
+- **Diff files** (`.diff`, `.patch`, or any unified diff such as `git diff` output) open as text with
+  file and hunk headers dimmed, and added and removed lines tinted.
 - **Copy Path** (⌥⌘C) gives the JSONPath of the selection, for example `$.items[4].address.city`.
 
 Numbers keep their exact text (no float rounding of `12345678901234567890`), and strings keep their

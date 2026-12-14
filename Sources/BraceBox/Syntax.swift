@@ -3,19 +3,27 @@ import AppKit
 /// Languages the plain-text editor highlights.
 enum Syntax {
     case shell
+    case diff
 
     var label: String {
         switch self {
         case .shell: return "Shell Script"
+        case .diff: return "Diff"
         }
     }
+
+    static let diffExtensions: Set<String> = ["diff", "patch"]
 
     static let shellExtensions: Set<String> = ["sh", "bash", "zsh", "ksh", "dash", "command", "tool"]
     static let shellNames: Set<String> = ["sh", "bash", "zsh", "ksh", "dash", "ash"]
 
     /// By extension, or by a `#!` line that runs a shell (`#!/bin/bash`, `#!/usr/bin/env zsh`, …).
     static func detect(url: URL?, _ store: ByteStore) -> Syntax? {
-        if let ext = url?.pathExtension.lowercased(), shellExtensions.contains(ext) { return .shell }
+        if let ext = url?.pathExtension.lowercased() {
+            if shellExtensions.contains(ext) { return .shell }
+            if diffExtensions.contains(ext) { return .diff }
+        }
+        if looksLikeDiff(store) { return .diff }
         let n = min(store.count, 128)
         guard n > 2, store.ptr[0] == UInt8(ascii: "#"), store.ptr[1] == UInt8(ascii: "!") else { return nil }
         var end = 2
@@ -25,6 +33,100 @@ enum Syntax {
         // "#!/bin/bash" → […, "bash"]; "#!/usr/bin/env bash -e" → […, "env", "bash", "-e"]
         if let i = words.firstIndex(of: "env"), i + 1 < words.count { return shellNames.contains(words[i + 1]) ? .shell : nil }
         return words.contains(where: shellNames.contains) ? .shell : nil
+    }
+}
+
+extension Syntax {
+    /// Unified diffs without a .diff/.patch name: `diff --git`, or a `--- ` line directly followed by `+++ `.
+    static func looksLikeDiff(_ store: ByteStore) -> Bool {
+        let n = min(store.count, 4096)
+        guard n > 8 else { return false }
+        let head = String(decoding: UnsafeBufferPointer(start: store.ptr, count: n), as: UTF8.self)
+        let lines = head.split(separator: "\n", omittingEmptySubsequences: false).prefix(40).map { $0.hasSuffix("\r") ? $0.dropLast() : $0 }
+        for (i, l) in lines.enumerated() {
+            if l.hasPrefix("diff --git ") { return true }
+            if l.hasPrefix("--- "), i + 1 < lines.count, lines[i + 1].hasPrefix("+++ ") { return true }
+            if l.hasPrefix("@@ -"), l.dropFirst(3).contains("@@") { return true }
+        }
+        return false
+    }
+}
+
+/// Colors unified diffs (git, svn, `diff -u`): file headers dimmed, hunk headers in the key color,
+/// added and removed lines tinted like the file comparison window. Display only, like the shell
+/// highlighter. Hunk line counts decide whether a `--- ` line is a header or a removed line.
+enum DiffFileHighlighter {
+    enum Kind { case meta, file, hunk, added, removed }
+
+    static let maxLength = 4_000_000
+
+    static func apply(to tv: NSTextView, theme t: Theme) {
+        guard let lm = tv.layoutManager else { return }
+        let ns = tv.string as NSString
+        let full = NSRange(location: 0, length: ns.length)
+        lm.removeTemporaryAttribute(.foregroundColor, forCharacterRange: full)
+        lm.removeTemporaryAttribute(.backgroundColor, forCharacterRange: full)
+        guard ns.length <= maxLength else { return }
+        let dim = t.dim == .tertiaryLabelColor ? NSColor.secondaryLabelColor : t.dim
+        for (range, kind) in lines(ns) {
+            switch kind {
+            case .meta: lm.addTemporaryAttribute(.foregroundColor, value: dim, forCharacterRange: range)
+            case .file:
+                lm.addTemporaryAttribute(.foregroundColor, value: t.foreground, forCharacterRange: range)
+                lm.addTemporaryAttribute(.backgroundColor, value: t.wash(0.07), forCharacterRange: range)
+            case .hunk: lm.addTemporaryAttribute(.foregroundColor, value: t.key, forCharacterRange: range)
+            case .added: lm.addTemporaryAttribute(.backgroundColor, value: DiffSideView.added, forCharacterRange: range)
+            case .removed: lm.addTemporaryAttribute(.backgroundColor, value: DiffSideView.removed, forCharacterRange: range)
+            }
+        }
+    }
+
+    /// The colored lines (context lines are left out), each range excluding its line break.
+    static func lines(_ ns: NSString) -> [(NSRange, Kind)] {
+        var out: [(NSRange, Kind)] = []
+        var oldLeft = 0, newLeft = 0
+        var pos = 0
+        let n = ns.length
+        while pos < n {
+            let lr = ns.lineRange(for: NSRange(location: pos, length: 0))
+            var end = NSMaxRange(lr)
+            while end > lr.location, [0x0A, 0x0D].contains(ns.character(at: end - 1)) { end -= 1 }
+            let r = NSRange(location: lr.location, length: end - lr.location)
+            pos = NSMaxRange(lr)
+            let first: unichar = r.length > 0 ? ns.character(at: r.location) : 0x20
+            if oldLeft > 0 || newLeft > 0 {
+                switch first {
+                case 0x2B: newLeft -= 1; out.append((r, .added)); continue
+                case 0x2D: oldLeft -= 1; out.append((r, .removed)); continue
+                case 0x5C: continue   // \ No newline at end of file
+                default: oldLeft -= 1; newLeft -= 1; continue   // context (a blank one may have lost its space)
+                }
+            }
+            let text = ns.substring(with: r)
+            if text.hasPrefix("@@") {
+                (oldLeft, newLeft) = hunkCounts(text)
+                out.append((r, .hunk))
+            } else if text.hasPrefix("--- ") || text.hasPrefix("+++ ") {
+                out.append((r, .file))
+            } else if text.hasPrefix("diff ") || text.hasPrefix("index ") || text.hasPrefix("new file") || text.hasPrefix("deleted file")
+                        || text.hasPrefix("old mode") || text.hasPrefix("new mode") || text.hasPrefix("similarity ") || text.hasPrefix("rename ")
+                        || text.hasPrefix("copy ") || text.hasPrefix("Binary files") || text.hasPrefix("Index: ") || text.hasPrefix("=====") {
+                out.append((r, .meta))
+            }
+        }
+        return out
+    }
+
+    /// `@@ -12,5 +14,7 @@` → (5, 7). A missing count means 1.
+    static func hunkCounts(_ header: String) -> (Int, Int) {
+        var old = 1, new = 1
+        for part in header.split(separator: " ").prefix(4) {
+            guard let sign = part.first, sign == "-" || sign == "+" else { continue }
+            let nums = part.dropFirst().split(separator: ",", omittingEmptySubsequences: false)
+            let count = nums.count > 1 ? Int(nums[1]) ?? 1 : 1
+            if sign == "-" { old = count } else { new = count }
+        }
+        return (old, new)
     }
 }
 
