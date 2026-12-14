@@ -455,6 +455,7 @@ final class DiffStatButton: NSButton {
 
     override func draw(_ dirtyRect: NSRect) {
         let r = bounds.insetBy(dx: 0.5, dy: 0.5)
+        guard !r.isNull, r.width >= 4, r.height >= 4 else { return }   // not laid out yet
         let capsule = NSBezierPath(roundedRect: r, xRadius: r.height / 2, yRadius: r.height / 2)
         NSColor.labelColor.withAlphaComponent(hovering ? (isHighlighted ? 0.14 : 0.09) : 0.045).setFill()
         capsule.fill()
