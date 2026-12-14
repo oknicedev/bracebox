@@ -99,7 +99,17 @@ final class AboutPane: NSView {
         privacyText.orientation = .vertical
         privacyText.alignment = .leading
         privacyText.spacing = 2
-        let card = Card(content: row([lock, privacyText], spacing: 10, alignment: .top))
+        // The shield sits centred on the title's line (top-aligned, the symbol rode high).
+        let lockSlot = NSView()
+        lock.translatesAutoresizingMaskIntoConstraints = false
+        lockSlot.addSubview(lock)
+        NSLayoutConstraint.activate([
+            lockSlot.widthAnchor.constraint(equalTo: lock.widthAnchor),
+            lock.centerXAnchor.constraint(equalTo: lockSlot.centerXAnchor),
+            lock.centerYAnchor.constraint(equalTo: lockSlot.centerYAnchor),
+        ])
+        let card = Card(content: row([lockSlot, privacyText], spacing: 10, alignment: .top))
+        lockSlot.heightAnchor.constraint(equalTo: privacyTitle.heightAnchor).isActive = true   // now in one hierarchy
 
         // Links
         let links = row([
