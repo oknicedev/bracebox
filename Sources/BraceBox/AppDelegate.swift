@@ -1,18 +1,55 @@
 import AppKit
 
+/// Keeps count of files being opened (they're read in the background) so launch can tell whether
+/// to start an untitled document.
+final class BraceDocumentController: NSDocumentController {
+    private(set) static var pendingOpens = 0
+    private static var waiting: [() -> Void] = []
+
+    /// Runs `body` once no file is being opened (at once if none is).
+    static func afterPendingOpens(_ body: @escaping () -> Void) {
+        if pendingOpens == 0 { body() } else { waiting.append(body) }
+    }
+
+    override func openDocument(withContentsOf url: URL, display displayDocument: Bool,
+                               completionHandler: @escaping (NSDocument?, Bool, (any Error)?) -> Void) {
+        Self.pendingOpens += 1
+        super.openDocument(withContentsOf: url, display: displayDocument) { doc, wasOpen, error in
+            completionHandler(doc, wasOpen, error)
+            Self.pendingOpens -= 1
+            if Self.pendingOpens == 0 {
+                let run = Self.waiting
+                Self.waiting = []
+                run.forEach { $0() }
+            }
+        }
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = buildMenu()
     }
 
-    // Launched without a file (or the Dock icon clicked with no windows): offer the Open panel.
-    func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool {
-        DispatchQueue.main.async { NSDocumentController.shared.openDocument(nil) }
-        return false
+    // Launched without a file (or the Dock icon clicked with no windows): start a new document,
+    // not the Open panel (⌘O is there for that).
+    func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool { true }
+
+    func applicationOpenUntitledFile(_ sender: NSApplication) -> Bool {
+        // Files are read in the background, so when BraceBox is launched with a file AppKit asks
+        // for an untitled document while that file is still loading. Wait for it; open one only
+        // if nothing else came up.
+        DispatchQueue.main.async {
+            BraceDocumentController.afterPendingOpens {
+                guard NSDocumentController.shared.documents.isEmpty else { return }
+                _ = try? NSDocumentController.shared.openUntitledDocumentAndDisplay(true)
+            }
+        }
+        return true
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { NSDocumentController.shared.openDocument(nil) }
+        if !flag { _ = applicationOpenUntitledFile(sender) }
         return false
     }
 
@@ -64,19 +101,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let a = NSAlert()
         a.messageText = "BraceBox Shortcuts"
         a.informativeText = """
-        Tree
-        ↑ ↓  move    ← →  fold / unfold (⌥ for everything inside)
-        Space  toggle fold    ⌥-click a chevron  fold recursively
-        Return  edit value    ⇧Return  rename key
-        ⌘Return  add item    ⌘D  duplicate    ⌫  delete
-        ⌘C  copy value    ⌥⌘C  copy path    ⌘Z  undo
-        Start typing to search.
-
-        Editing a value: type JSON (42, true, {"a": 1}), or anything else to store it as a string.
+        Folding
+        Click a chevron in the gutter to fold or unfold; ⌥-click for everything inside.
+        Click a ⋯ to unfold it.    ⌥⌘[ / ⌥⌘]  fold / unfold at the cursor
+        ⌥⌘← / ⌥⌘→  collapse / expand all
 
         Everywhere
-        ⌘1 / ⌘2  Tree / Text    ⌘F  search    ⌘G / ⇧⌘G  next / previous match
-        ⌥⌘← / ⌥⌘→  collapse / expand all    ⌘+ / ⌘−  text size
+        ⌘F  search    ⌘G / ⇧⌘G  next / previous match    ⌘L  go to line
+        ⌘3  plain text (no JSON checking)    ⌘+ / ⌘−  text size
         ⇧⌘K  compare with a file    ⌥⌘↑ / ⌥⌘↓  previous / next difference
         Drop a file on a window to open it; hold ⌥ to compare with it.
         """
@@ -157,15 +189,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             .separator(),
             item("Cut", #selector(NSText.cut(_:)), "x"),
             item("Copy", #selector(NSText.copy(_:)), "c"),
-            item("Copy Path", #selector(TreeView.copyPath(_:)), "c", [.command, .option]),
             item("Paste", #selector(NSText.paste(_:)), "v"),
             item("Delete", #selector(NSText.delete(_:)), ""),
             item("Select All", #selector(NSText.selectAll(_:)), "a"),
-            .separator(),
-            item("Edit Value", #selector(TreeView.editValue(_:)), ""),
-            item("Rename Key", #selector(TreeView.renameKey(_:)), ""),
-            item("Add Item", #selector(TreeView.addItem(_:)), "\r"),
-            item("Duplicate", #selector(TreeView.duplicateItem(_:)), "d"),
             .separator(),
             find,
         ])
@@ -180,12 +206,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         _ = submenu("View", [
             item("Hide Sidebar", #selector(DocWindowController.toggleFileSidebar(_:)), "s", [.command, .control]),
             .separator(),
-            item("Tree", #selector(DocWindowController.showTree(_:)), "1"),
-            item("Text", #selector(DocWindowController.showText(_:)), "2"),
             item("Plain Text", #selector(DocWindowController.togglePlainText(_:)), "3"),
             item("Wrap Lines", #selector(DocWindowController.toggleWrapLines(_:)), "w", [.command, .control]),
             item("Go to Line…", #selector(DocWindowController.goToLine(_:)), "l"),
             .separator(),
+            item("Fold", #selector(DocWindowController.foldHere(_:)), "[", [.command, .option]),
+            item("Unfold", #selector(DocWindowController.unfoldHere(_:)), "]", [.command, .option]),
             item("Collapse All", #selector(DocWindowController.collapseAll(_:)), arrow(NSLeftArrowFunctionKey), [.command, .option]),
             item("Expand All", #selector(DocWindowController.expandAll(_:)), arrow(NSRightArrowFunctionKey), [.command, .option]),
             .separator(),

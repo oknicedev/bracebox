@@ -2,7 +2,7 @@ import AppKit
 
 /// Developer commands, run as `BraceBox --bench <file>` etc. Not shown in the app.
 enum CLI {
-    static let commands: Set<String> = ["--bench", "--diff", "--snapshot", "--check", "--selftest", "--textbench"]
+    static let commands: Set<String> = ["--bench", "--diff", "--snapshot", "--check", "--selftest", "--textbench", "--liveshot"]
 
     static func run(_ args: [String]) -> Int32 {
         switch args.first {
@@ -13,6 +13,8 @@ enum CLI {
             return MainActor.assumeIsolated { SelfTest.run(URL(fileURLWithPath: args[1])) }
         case "--textbench" where args.count >= 2:
             return MainActor.assumeIsolated { textBench(URL(fileURLWithPath: args[1]), highlight: !args.contains("--plain")) }
+        case "--liveshot" where args.count >= 3:
+            return MainActor.assumeIsolated { liveShot(URL(fileURLWithPath: args[1]), out: URL(fileURLWithPath: args[2]), args: Array(args.dropFirst(3))) }
         case "--snapshot" where args.count >= 3:
             return MainActor.assumeIsolated { Snapshot.run(Array(args.dropFirst())) }
         default:
@@ -75,6 +77,70 @@ enum CLI {
         worst = 0; total = 0
         for i in 1...20 { step(NSPoint(x: x0, y: CGFloat(i * 997 % 200) * page * 2)) }
         print(String(format: "jumps     20 far jumps:  %.0f ms total, worst %.0f ms", total * 1000, worst * 1000))
+        return 0
+    }
+
+    /// Shows the file in a real on-screen window, scrolls it, and captures the window as the
+    /// window server composites it (toolbar glass and scroll edge blur included). A process may
+    /// always capture its own windows. Used to check the window chrome; flashes a window briefly.
+    @MainActor
+    static func liveShot(_ url: URL, out: URL, args: [String]) -> Int32 {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        if let i = args.firstIndex(of: "--theme"), i + 1 < args.count { Settings.themeID = args[i + 1] }
+        // --opacity a[,b]: a custom copy of the theme at opacity a (switched to b once the window shows).
+        var opacities: [CGFloat] = []
+        var custom: Theme?
+        if let i = args.firstIndex(of: "--opacity"), i + 1 < args.count {
+            opacities = args[i + 1].split(separator: ",").compactMap { Double($0) }.map { CGFloat($0) }
+            var t = RowRenderer.shared.theme.copy(named: "Live Opacity")
+            t.opacity = opacities.first ?? 1
+            t.frosted = true
+            ThemeStore.put(t)
+            Settings.themeID = t.id
+            custom = t
+        }
+        defer { if let custom { ThemeStore.remove(custom.id) } }
+        let doc = JSONDocument()
+        do { try doc.read(from: url, ofType: "public.json") } catch { print(error); return 1 }
+        doc.fileURL = url
+        doc.makeWindowControllers()
+        defer { doc.close() }
+        guard let wc = doc.controller, let w = wc.window else { return 1 }
+        w.setFrame(NSRect(x: 80, y: 80, width: 1000, height: 640), display: true)
+        wc.showWindow(nil)
+        w.level = .floating   // on top, so it isn't treated as hidden behind other windows
+        w.orderFrontRegardless()
+        if args.contains("--text") { wc.setMode(.text) }
+        if args.contains("--replace") { wc.showReplace(nil) }
+        if args.contains("--fold") || args.contains("--foldline") {   // line numbers of big files are counted in the background
+            let deadline = Date().addingTimeInterval(20)
+            while wc.textRuler.lineCount == nil && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        }
+        if args.contains("--fold") { wc.collapseAll(nil) }
+        if args.contains("--unfold") {   // fold everything, show it, then open it all again
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            wc.expandAll(nil)
+        }
+        for (i, a) in args.enumerated() where a == "--foldline" && i + 1 < args.count { if let n = Int(args[i + 1]) { wc.foldLine(n) } }
+        if let i = args.firstIndex(of: "--scroll"), i + 1 < args.count, let dy = Double(args[i + 1]) {
+            let sv = wc.textScroll.isHidden ? (wc.tree.enclosingScrollView ?? wc.textScroll) : wc.textScroll
+            let clip = sv.contentView
+            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: clip.bounds.minY + dy))
+            sv.reflectScrolledClipView(clip)
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        w.contentView?.display()
+        CATransaction.flush()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        guard let h = dlopen(nil, RTLD_NOW), let sym = dlsym(h, "CGWindowListCreateImage") else { print("no capture"); return 1 }
+        let capture = unsafeBitCast(sym, to: Capture.self)
+        // kCGWindowListOptionIncludingWindow = 8; kCGWindowImageBoundsIgnoreFraming = 1
+        guard let img = capture(.null, 8, UInt32(w.windowNumber), 1)?.takeRetainedValue() else { print("capture failed"); return 1 }
+        let rep = NSBitmapImageRep(cgImage: img)
+        do { try rep.representation(using: .png, properties: [:])?.write(to: out) } catch { print(error); return 1 }
+        print("wrote \(out.path) (\(img.width)×\(img.height))")
         return 0
     }
 

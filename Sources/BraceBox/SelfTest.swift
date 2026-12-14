@@ -81,9 +81,13 @@ enum SelfTest {
         let (hits, _) = m.search("HELLO wor")
         check(hits.count == 1, "case-insensitive search finds the edited value")
         wc.collapseAll(nil)
-        check(m.rowItem.count == m.count[root] + 2, "collapse all leaves the root's children")
+        let rootKids: [Int32] = m.children(root)
+        let foldableKids = rootKids.filter { (k: Int32) -> Bool in m.isContainer(k) && m.count[k] > 0 }.count
+        let f0 = wc.folding
+        check(f0.regions.count > 1 && f0.folded.count == f0.regions.count - 1 && f0.hidden.count == foldableKids,
+              "collapse all folds every block but the root, so its children show (\(f0.hidden.count) of \(foldableKids))")
         wc.expandAll(nil)
-        check(m.rowItem.count == m.totalLines, "expand all shows every line")
+        check(wc.folding.folded.isEmpty && wc.folding.hidden.isEmpty, "expand all unfolds everything")
 
         // Round trip through disk with Save As semantics.
         let out = FileManager.default.temporaryDirectory.appendingPathComponent("bracebox-selftest.json")
@@ -101,8 +105,8 @@ enum SelfTest {
         d2.undoManager!.groupsByEvent = false
         let names = (try! JSONSerialization.jsonObject(with: original) as! [String: Any])["items"] as! [[String: Any]]
         Finder.useRegex = true; Finder.matchCase = true
-        wc2.searchFor("^user (\\d+)$")
-        wc2.replaceField.stringValue = "person #$1"
+        wc2.searchFor("\"user (\\d+)\"")
+        wc2.replaceField.stringValue = "\"person #$1\""
         d2.undoManager!.beginUndoGrouping(); wc2.replaceAll(nil); d2.undoManager!.endUndoGrouping()
         let replaced = try! JSONSerialization.jsonObject(with: try! d2.data(ofType: "public.json")) as! [String: Any]
         let newNames = (replaced["items"] as! [[String: Any]]).map { $0["name"] as! String }
@@ -112,8 +116,9 @@ enum SelfTest {
         }
         check(newNames == wanted, "regex Replace All with $1 (\(newNames.filter { $0.hasPrefix("person #") }.count) names)")
         var steps = 0
-        while d2.undoManager!.canUndo { d2.undoManager!.undo(); steps += 1 }
-        check(steps == 1 && (try! d2.data(ofType: "public.json")) == original, "Replace All undoes in one step")
+        let textUndo = wc2.textView.undoManager!
+        while textUndo.canUndo { textUndo.undo(); steps += 1 }
+        check(steps == 1 && (try! d2.data(ofType: "public.json")) == original, "Replace All undoes in one step (\(steps))")
         Finder.useRegex = false; Finder.matchCase = true
         check(d2.model.search(Finder("OSLO")).nodes.isEmpty && !d2.model.search(Finder("Oslo")).nodes.isEmpty, "match case")
         Finder.matchCase = false
@@ -141,6 +146,16 @@ enum SelfTest {
         d2.fileURL = url   // as NSDocumentController sets it when opening
         check(wc2.sidebar.root?.standardizedFileURL == url.deletingLastPathComponent().standardizedFileURL
               && wc2.sidebar.current == url, "sidebar shows the file's folder")
+        check(wc2.sidebar.backgroundTint == RowRenderer.shared.theme.canvas, "sidebar background is the theme's document colour")
+        // A new document's sidebar shows the last folder used.
+        let savedLast = UserDefaults.standard.string(forKey: "LastFolder")
+        Settings.lastFolder = url.deletingLastPathComponent()
+        let fresh = JSONDocument()
+        fresh.makeWindowControllers()
+        check(fresh.controller!.sidebar.root?.standardizedFileURL == url.deletingLastPathComponent().standardizedFileURL,
+              "a new document's sidebar shows the last folder used")
+        fresh.close()
+        UserDefaults.standard.set(savedLast, forKey: "LastFolder")
 
         let listed = (0..<wc2.sidebar.outline.numberOfRows).compactMap { (wc2.sidebar.outline.item(atRow: $0) as? FileNode)?.name }
         let folderFiles = (try? FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path)) ?? []
@@ -312,7 +327,7 @@ enum SelfTest {
         try! pj.read(from: pdir.appendingPathComponent("data.txt"), ofType: "public.plain-text")
         pj.makeWindowControllers()
         pj.controller!.togglePlainText(nil)
-        check(!pj.isPlainText && pj.controller!.setMode(.tree) && pj.model.isValid, "a .txt holding JSON can be switched to JSON and shown as a tree")
+        check(!pj.isPlainText && pj.model.isValid && pj.controller!.folding.kind != nil, "a .txt holding JSON can be switched to JSON (and then folds)")
         pt.close(); pj.close()
 
         // Shell scripts: by extension or shebang, highlighted, never validated.
@@ -321,8 +336,9 @@ enum SelfTest {
         try? Data(script.utf8).write(to: pdir.appendingPathComponent("deploy"))
         try? Data("#!/usr/bin/python3\nprint(1)\n".utf8).write(to: pdir.appendingPathComponent("tool"))
         func syn(_ n: String) -> Syntax? { let u = pdir.appendingPathComponent(n); return Syntax.detect(url: u, try! ByteStore.read(u)) }
-        check(syn("deploy.sh") == .shell && syn("deploy") == .shell && syn("tool") == nil && syn("notes.txt") == nil,
-              "shell scripts detected by .sh or a #! shell line (not by other #! lines)")
+        try? Data("#!/usr/bin/ruby\nputs 1\n".utf8).write(to: pdir.appendingPathComponent("rtool"))
+        check(syn("deploy.sh") == .shell && syn("deploy") == .shell && syn("tool") == .python && syn("rtool") == nil && syn("notes.txt") == nil,
+              "shell scripts detected by .sh or a #! shell line (a #! python line is Python; others nothing)")
         let toks = ShellHighlighter.tokens(script as NSString).map { ((script as NSString).substring(with: $0.0), $0.1) }
         func has(_ t: String, _ k: ShellHighlighter.Kind) -> Bool { toks.contains { $0.0 == t && $0.1 == k } }
         check(has("#!/usr/bin/env bash", .comment) && has("# deploy", .comment) && has("\"$USER\"", .string) && has("$USER", .variable)
@@ -339,6 +355,73 @@ enum SelfTest {
         check(dhas("diff --git a/f.json b/f.json", .meta) && dhas("--- a/f.json", .file) && dhas("+++ b/f.json", .file) && dhas("@@ -1,3 +1,3 @@", .hunk)
               && dhas("--- \"a\": 1", .removed) && dhas("+++ \"a\": 2", .added) && !dl.contains { $0.0 == " {" || $0.0 == " }" },
               "diff highlighting: headers, hunks, and removed/added lines that look like headers")
+        // More languages: detected by extension or content, and tokenized.
+        let samples: [(String, String, Syntax)] = [
+            ("app.js", "// c\nconst s = `a${x}`; if (/re/.test(s)) return f(1);\n", .javascript),
+            ("t.ts", "interface I { id: number }\n", .typescript),
+            ("p.html", "<!DOCTYPE html>\n<a href=\"x\">&amp;</a><style>.c { color: #fff; }</style><script>let a = 'b';</script>\n", .html),
+            ("s.css", "/* c */\n.card > h1:hover { padding: 12px; color: var(--x) !important; }\n", .css),
+            ("i.svg", "<svg viewBox=\"0 0 1 1\"><!-- c --></svg>\n", .svg),
+            ("m.mpd", "<?xml version=\"1.0\"?>\n<MPD type=\"static\"></MPD>\n", .dash),
+            ("c.yaml", "# c\nname: app\nport: 80\non: true\nlist: [1, two]\n", .yaml),
+            ("v.m3u8", "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=300,CODECS=\"avc1\"\nlow.m3u8\n# note\n", .m3u8),
+            ("c.vtt", "WEBVTT\n\nNOTE hidden\n\nid1\n00:00:01.000 --> 00:00:02.000 align:start\n<b>Hi</b>\n", .webvtt),
+            ("m.srt", "1\n00:00:01,000 --> 00:00:02,000\n<i>Hi</i>\n", .srt),
+            ("s.sbv", "0:00:01.000,0:00:02.000\nHi\n", .sbv),
+            ("s.ass", "[Events]\n; c\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,{\\b1}Hi\\Nthere\n", .ass),
+            ("t.py", "@cache\ndef f(x=1):  # c\n    return f\"v{x:02d}\" if x is None else r'\\d'\n", .python),
+            ("n.md", "# Title\nSome **bold** and `code` and [a](u.html).\n- [x] done\n> quote\n```js\nlet a = 1;\n```\n<!-- c -->\n", .markdown),
+        ]
+        var detected = true, tokenized = true
+        var missing: [String] = []
+        for (name, text, kind) in samples {
+            try? Data(text.utf8).write(to: pdir.appendingPathComponent(name))
+            if syn(name) != kind { detected = false; missing.append("detect \(name)") }
+            let ns = text as NSString
+            let found = CodeHighlighter.tokens(ns, syntax: kind).map { (ns.substring(with: $0.0), $0.1) }
+            func got(_ t: String, _ k: CodeKind) -> Bool {
+                let ok = found.contains { $0.0 == t && $0.1 == k }
+                if !ok { tokenized = false; missing.append("\(name): \(t)") }
+                return ok
+            }
+            switch kind {
+            case .javascript: _ = (got("// c", .comment), got("const", .keyword), got("`a${", .string), got("/re/", .string), got("f", .tag), got("1", .number), got("return", .keyword))
+            case .typescript: _ = (got("interface", .keyword), got("I", .tag), got("number", .keyword))
+            case .html: _ = (got("DOCTYPE", .keyword), got("a", .tag), got("href", .attribute), got("\"x\"", .string), got("&amp;", .entity), got(".c", .tag), got("color", .attribute), got("#fff", .number), got("'b'", .string), got("let", .keyword))
+            case .css: _ = (got("/* c */", .comment), got(".card", .tag), got("h1", .tag), got(":hover", .attribute), got("padding", .attribute), got("12px", .number), got("var", .tag), got("!important", .keyword))
+            case .svg: _ = (got("svg", .tag), got("viewBox", .attribute), got("<!-- c -->", .comment))
+            case .dash: _ = (got("xml", .keyword), got("MPD", .tag), got("\"static\"", .string))
+            case .yaml: _ = (got("# c", .comment), got("name", .tag), got("app", .string), got("80", .number), got("true", .keyword), got("two", .string))
+            case .m3u8: _ = (got("#EXTM3U", .tag), got("#EXT-X-STREAM-INF", .tag), got("BANDWIDTH", .attribute), got("300", .number), got("\"avc1\"", .string), got("low.m3u8", .string), got("# note", .comment))
+            case .webvtt: _ = (got("WEBVTT", .keyword), got("NOTE hidden", .comment), got("id1", .tag), got("00:00:01.000", .number), got("-->", .punctuation), got("align", .attribute), got("b", .tag))
+            case .srt: _ = (got("1", .tag), got("00:00:01,000", .number), got("i", .tag))
+            case .sbv: _ = (got("0:00:01.000", .number), got("0:00:02.000", .number))
+            case .python: _ = (got("@cache", .attribute), got("def", .keyword), got("f", .tag), got("# c", .comment), got("f\"v{", .string), got(":02d}\"", .string), got("None", .keyword), got("r'\\d'", .string), got("1", .number))
+            case .markdown: _ = (got("#", .punctuation), got(" Title", .tag), got("**bold**", .keyword), got("`code`", .string), got("a", .tag), got("u.html", .string), got("[x]", .keyword), got(">", .punctuation), got("```", .punctuation), got("let", .keyword), got("<!-- c -->", .comment))
+            case .ass: _ = (got("[Events]", .tag), got("; c", .comment), got("Dialogue", .keyword), got("0:00:01.00", .number), got("{\\b1}", .keyword), got("\\N", .entity))
+            default: break
+            }
+        }
+        // By content alone (no extension).
+        let sniffs: [(String, Syntax)] = [("#EXTM3U\n#EXTINF:4,\na.ts\n", .m3u8), ("WEBVTT\n\n00:01.000 --> 00:02.000\nx\n", .webvtt),
+                                           ("<svg xmlns=\"x\"></svg>", .svg), ("<?xml version=\"1.0\"?><MPD></MPD>", .dash),
+                                           ("<!DOCTYPE html><html></html>", .html), ("1\n00:00:01,000 --> 00:00:02,000\nx\n", .srt),
+                                           ("[Script Info]\nTitle: x\n", .ass)]
+        for (k, (text, kind)) in sniffs.enumerated() {
+            let n = "sniff\(k)"
+            try? Data(text.utf8).write(to: pdir.appendingPathComponent(n))
+            if syn(n) != kind { detected = false; missing.append("sniff \(kind)") }
+        }
+        check(detected, "JS, TS, HTML, CSS, SVG, DASH, YAML, HLS, WebVTT, SRT, SBV, ASS, Python and Markdown detected by extension or content \(missing.filter { $0.hasPrefix("detect") || $0.hasPrefix("sniff") })")
+        check(tokenized, "each of those languages is tokenized into the right kinds \(missing.filter { !$0.hasPrefix("detect") && !$0.hasPrefix("sniff") })")
+        let pv = JSONDocument()
+        try! pv.read(from: pdir.appendingPathComponent("v.m3u8"), ofType: "public.plain-text")
+        pv.makeWindowControllers()
+        pv.controller!.window?.layoutIfNeeded()
+        let hlsColored = pv.controller!.textView.layoutManager?.temporaryAttribute(.foregroundColor, atCharacterIndex: 0, effectiveRange: nil) != nil
+        check(pv.isPlainText && pv.syntax == .m3u8 && pv.controller!.statusInfo == "HLS Playlist" && !pv.controller!.errorBannerVisible && hlsColored,
+              "an .m3u8 opens as a highlighted HLS Playlist")
+        pv.close()
         let pd = JSONDocument()
         try! pd.read(from: pdir.appendingPathComponent("change.patch"), ofType: "public.patch-file")
         pd.makeWindowControllers()
@@ -438,6 +521,216 @@ enum SelfTest {
             sd.close()
         }
 
+        // A new document is blank and neutral, then follows what's typed until it's saved.
+        do {
+            let nd = JSONDocument()
+            nd.makeWindowControllers()
+            let nwc = nd.controller!
+            check(nwc.textView.string.isEmpty && nd.isPlainText && nd.syntax == nil && nd.isNeutral && !nd.isDocumentEdited,
+                  "a new document is empty plain text, with no language")
+            check(nwc.statusInfo.isEmpty || !nwc.statusInfo.contains("JSON"), "…and the status bar doesn't call it JSON")
+            check(nd.suggestedExtension == "txt", "a blank document suggests .txt when saved")
+            nwc.textView.insertText("{\"a\": [1, 2]}", replacementRange: NSRange(location: 0, length: 0))
+            check(!nd.isPlainText && nd.isNeutral && nd.suggestedExtension == "json", "typing { makes it JSON (saved as .json)")
+            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+            check(nwc.statusInfo.contains("Valid JSON"), "…and it's validated (\(nwc.statusInfo))")
+            check(String(decoding: try! nd.data(ofType: "public.json"), as: UTF8.self) == "{\"a\": [1, 2]}", "…and saves as typed")
+            nwc.textView.insertText("\n", replacementRange: NSRange(location: 1, length: 0))
+            nwc.textView.insertText("    ", replacementRange: NSRange(location: 2, length: 0))
+            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+            check(nwc.statusInfo.contains("4 spaces") && String(decoding: try! nd.data(ofType: "public.json"), as: UTF8.self).hasPrefix("{\n    \"a\""),
+                  "…typed with 4-space indents, it saves that way (\(nwc.statusInfo))")
+            nwc.textView.selectAll(nil)
+            nwc.textView.insertText("#!/bin/bash\necho hi\n", replacementRange: nwc.textView.selectedRange())
+            check(nd.isPlainText && nd.syntax == .shell && nd.suggestedExtension == "sh", "pasting a script over it makes it a shell script")
+            nwc.textView.selectAll(nil)
+            nwc.textView.insertText("<svg xmlns=\"http://www.w3.org/2000/svg\">\n</svg>\n", replacementRange: nwc.textView.selectedRange())
+            check(nd.syntax == .svg, "…or SVG")
+            nwc.textView.selectAll(nil)
+            nwc.textView.delete(nil)
+            check(nd.isPlainText && nd.syntax == nil, "clearing it makes it neutral plain text again")
+            nwc.textView.insertText("name: app\nport: 1\n", replacementRange: NSRange(location: 0, length: 0))
+            nd.fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("bracebox-neutral-\(getpid()).yaml")
+            check(!nd.isNeutral && nd.syntax == .yaml, "saving it as .yaml settles it as YAML")
+            nwc.textView.insertText("{", replacementRange: NSRange(location: 0, length: 0))
+            check(nd.isPlainText && nd.syntax == .yaml, "once saved, typing no longer changes its language")
+            nd.fileURL = nil
+            nd.close()
+            // Minified JSON pasted into a new document is pretty-printed (and saves that way).
+            let pd = JSONDocument()
+            pd.makeWindowControllers()
+            let pwc = pd.controller!
+            let pb = NSPasteboard.general
+            let savedPB = pb.string(forType: .string)
+            let mini = #"{"id":7,"tags":["a","b"],"on":true}"#
+            pb.clearContents(); pb.setString(mini, forType: .string)
+            pwc.textView.paste(nil)
+            let pretty = "{\n  \"id\": 7,\n  \"tags\": [\n    \"a\",\n    \"b\"\n  ],\n  \"on\": true\n}\n"
+            check(pwc.textView.string == pretty && !pd.isPlainText, "minified JSON pasted into a new document is pretty-printed")
+            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+            check(String(decoding: try! pd.data(ofType: "public.json"), as: UTF8.self) == pretty && pwc.statusInfo.contains("2 spaces"),
+                  "…and saves pretty-printed (\(pwc.statusInfo))")
+            pwc.textView.undoManager?.undo()
+            check(pwc.textView.string.isEmpty, "undo takes the paste back in one step")
+            pwc.textView.insertText("x ", replacementRange: NSRange(location: 0, length: 0))
+            pwc.textView.paste(nil)
+            check(pwc.textView.string == "x " + mini, "pasted next to other text, it goes in as is")
+            pwc.textView.selectAll(nil)
+            pb.clearContents(); pb.setString("[1,2", forType: .string)
+            pwc.textView.paste(nil)
+            check(pwc.textView.string == "[1,2", "invalid JSON is pasted as is")
+            if let savedPB { pb.clearContents(); pb.setString(savedPB, forType: .string) }
+            pd.close()
+            // A file opened from disk is never neutral.
+            check(!doc.isNeutral, "an opened file has its language from the start")
+        }
+
+        // One editor: minified JSON is shown pretty-printed, saved minified; text folds.
+        do {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bracebox-fold-\(getpid())")
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let mini = #"{"id":7,"tags":["a","b"],"stream":{"hls":"x.m3u8","dash":{"url":"m.mpd"}},"n":1}"#
+            let mu = dir.appendingPathComponent("mini.json")
+            try? Data(mini.utf8).write(to: mu)
+            let md = JSONDocument()
+            try! md.read(from: mu, ofType: "public.json")
+            md.makeWindowControllers()
+            let mwc = md.controller!
+            mwc.window?.setContentSize(NSSize(width: 900, height: 600))
+            mwc.window?.layoutIfNeeded()
+            let shown = mwc.textView.string
+            check(shown.hasPrefix("{\n  \"id\": 7,\n  \"tags\": [\n    \"a\","), "minified JSON opens pretty-printed")
+            check(String(decoding: try! md.data(ofType: "public.json"), as: UTF8.self) == mini, "…and saves minified, as the file was")
+            check(!md.isDocumentEdited, "opening it pretty-printed doesn't count as an edit")
+            let ns = shown as NSString
+            let insertAt = ns.range(of: "\"n\": 1").location + 6
+            mwc.textView.insertText("2", replacementRange: NSRange(location: insertAt, length: 0))
+            check(String(decoding: try! md.data(ofType: "public.json"), as: UTF8.self) == mini.replacingOccurrences(of: "\"n\":1", with: "\"n\":12"),
+                  "edits in the pretty text save minified")
+            let f = mwc.folding
+            check(f.regions.count == 4, "JSON fold regions: the root, an array and two objects (\(f.regions.count))")
+            // Fold "stream" (line 7): its lines disappear, the text stays.
+            let streamLine = (mwc.textView.string as NSString).substring(to: (mwc.textView.string as NSString).range(of: "\"stream\"").location).filter { $0 == "\n" }.count + 1
+            mwc.foldLine(streamLine)
+            let folded = f.hidden.first
+            let text = mwc.textView.string as NSString
+            check(f.hidden.count == 1 && folded.map { text.character(at: $0.location - 1) == 0x7B && text.character(at: NSMaxRange($0)) == 0x7D } == true
+                  && mwc.textView.string.contains("\"dash\""), "folding hides the block's inside ({⋯}) without removing text")
+            let lm = mwc.textView.layoutManager!
+            lm.ensureLayout(for: mwc.textView.textContainer!)
+            let open = folded!.location - 1, close = NSMaxRange(folded!)
+            let sameLine = lm.lineFragmentRect(forGlyphAt: lm.glyphIndexForCharacter(at: open), effectiveRange: nil).minY
+                == lm.lineFragmentRect(forGlyphAt: lm.glyphIndexForCharacter(at: close), effectiveRange: nil).minY
+            check(sameLine, "a folded block shows on one line, from { to }")
+            // The cursor steps over a fold instead of into it.
+            mwc.textView.setSelectedRange(NSRange(location: folded!.location, length: 0))
+            mwc.textView.moveRight(nil)
+            check(mwc.textView.selectedRange().location == NSMaxRange(folded!), "→ steps over a fold")
+            mwc.textView.moveLeft(nil)
+            check(mwc.textView.selectedRange().location == folded!.location, "← steps back over it")
+            // Copying across a fold copies the hidden text too.
+            mwc.textView.setSelectedRange(NSRange(location: open, length: close - open + 1))
+            let pb = NSPasteboard.general
+            let savedPB = pb.string(forType: .string)
+            mwc.textView.copy(nil)
+            check(pb.string(forType: .string)?.contains("\"hls\"") == true, "copying across a fold includes the folded text")
+            if let savedPB { pb.clearContents(); pb.setString(savedPB, forType: .string) }
+            // Typing before a fold moves it; typing inside its range opens it.
+            mwc.textView.insertText(" ", replacementRange: NSRange(location: 1, length: 0))
+            check(f.hidden.first == NSRange(location: folded!.location + 1, length: folded!.length), "an edit before a fold moves it along")
+            mwc.textView.undoManager?.undo()
+            // Search reveals folded matches.
+            mwc.collapseAll(nil)
+            mwc.searchFor("m.mpd")
+            RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+            let hit = mwc.textView.selectedRange()
+            check(hit.length > 0 && f.hiddenRange(at: hit.location) == nil, "a search match inside a fold is unfolded")
+            md.close()
+
+            // A big fold: folding costs the same whatever its size (no layout of what it hides).
+            do {
+                var big = "{\n  \"meta\": 1,\n  \"a\": {\n"
+                big.reserveCapacity(4_000_000)
+                for i in 0..<100_000 { big += "    \"key\(i)\": [1, 2, \"value \(i)\"],\n" }
+                big += "    \"z\": 0\n  }, \"after\": 1,\n  \"b\": 2\n}\n"
+                let bu = dir.appendingPathComponent("bigfold.json")
+                try? Data(big.utf8).write(to: bu)
+                let bd = JSONDocument()
+                try! bd.read(from: bu, ofType: "public.json")
+                bd.makeWindowControllers()
+                let bwc = bd.controller!
+                bwc.window?.setContentSize(NSSize(width: 900, height: 600))
+                bwc.window?.layoutIfNeeded()
+                bwc.folding.rescan(now: true)
+                let t0 = CFAbsoluteTimeGetCurrent()
+                bwc.foldLine(3)
+                bwc.textView.display()
+                let foldTime = CFAbsoluteTimeGetCurrent() - t0
+                let bf = bwc.folding, blm = bwc.textView.layoutManager!
+                let bns = bwc.textView.string as NSString
+                check(bf.hidden.count == 1 && bf.hidden[0].length > 3_500_000, "a block of \((bf.hidden.first?.length ?? 0).formatted()) characters folds")
+                check(foldTime < 2, "…in \(String(format: "%.2f", foldTime)) s, laid out and drawn")
+                let open = bf.hidden[0].location - 1, close = NSMaxRange(bf.hidden[0])
+                let headerRect = blm.lineFragmentRect(forGlyphAt: blm.glyphIndexForCharacter(at: open), effectiveRange: nil)
+                let headerUsed = blm.lineFragmentUsedRect(forGlyphAt: blm.glyphIndexForCharacter(at: open), effectiveRange: nil)
+                let closeRect = blm.lineFragmentRect(forGlyphAt: blm.glyphIndexForCharacter(at: close), effectiveRange: nil)
+                check(closeRect.minY == headerRect.minY && closeRect.minX >= headerUsed.maxX + bf.placeholderWidth - 0.5,
+                      "its closing line sits beside the header, after the ⋯ (\(Int(closeRect.minX)) ≥ \(Int(headerUsed.maxX + bf.placeholderWidth)))")
+                let nextLine = bns.range(of: "\"b\": 2").location
+                let nextRect = blm.lineFragmentRect(forGlyphAt: blm.glyphIndexForCharacter(at: nextLine), effectiveRange: nil)
+                check(nextRect.minY == headerRect.maxY, "…and the line after it follows right below")
+                check(blm.numberOfGlyphs == bns.length, "glyphs still match characters one to one (\(blm.numberOfGlyphs) for \(bns.length))")
+                // A click on the closing part lands there (it shares the header's line).
+                let gClose = blm.glyphIndexForCharacter(at: close)
+                let pt = NSPoint(x: closeRect.minX + blm.location(forGlyphAt: gClose).x + 1, y: closeRect.midY)
+                var frac: CGFloat = 0
+                let hit = blm.characterIndex(for: pt, in: bwc.textView.textContainer!, fractionOfDistanceBetweenInsertionPoints: &frac)
+                check(hit == close, "a click on the closing } finds it (\(hit) for \(close))")
+                let pillPt = bf.placeholders(in: bwc.textView.visibleRect).first.map { NSPoint(x: $0.0.midX, y: $0.0.midY) }
+                check(pillPt.flatMap { bf.placeholder(at: $0) } == bf.hidden[0], "the ⋯ is where a click opens it")
+                // A click on the header row's chevron opens it again (the row's glyph lookup can land
+                // on the closing line or the hidden text, which share it).
+                if let ruler = bwc.textRuler as TextRuler? {
+                    let rowY = headerRect.midY + bwc.textView.textContainerOrigin.y
+                    let at = ruler.convert(NSPoint(x: 1, y: rowY), from: bwc.textView)
+                    check(ruler.line(at: NSPoint(x: ruler.ruleThickness - 8, y: at.y)) == 2, "the chevron on a folded row belongs to the header's line (\(String(describing: ruler.line(at: NSPoint(x: ruler.ruleThickness - 8, y: at.y)))))")
+                    check(ruler.visibleLine(of: close) == 2 && ruler.visibleLine(of: open + 100) == 2, "…as do its hidden text and closing line")
+                    let ev = NSEvent.mouseEvent(with: .leftMouseDown, location: ruler.convert(NSPoint(x: ruler.ruleThickness - 8, y: at.y), to: nil),
+                                                modifierFlags: [], timestamp: 0, windowNumber: bwc.window!.windowNumber, context: nil,
+                                                eventNumber: 0, clickCount: 1, pressure: 1)!
+                    ruler.mouseDown(with: ev)
+                    check(bf.hidden.isEmpty, "clicking that chevron unfolds it")
+                    bwc.foldLine(3)
+                    bwc.textView.display()
+                }
+                // Collapse All folds it too (no size limit), and Expand All lays the lines out again.
+                bwc.expandAll(nil)
+                bwc.collapseAll(nil)
+                check(bf.hidden.contains { $0.length > 3_500_000 }, "Collapse All folds big blocks too")
+                bwc.expandAll(nil)
+                blm.ensureLayout(forBoundingRect: bwc.textView.visibleRect, in: bwc.textView.textContainer!)   // as drawing does
+                let unfolded = blm.lineFragmentRect(forGlyphAt: blm.glyphIndexForCharacter(at: bns.range(of: "\"key1\"").location), effectiveRange: nil)
+                check(bf.hidden.isEmpty && unfolded.minY > headerRect.maxY && unfolded.height > 0, "unfolding lays its lines out again (\(bf.hidden.count), \(unfolded), header \(headerRect))")
+                bd.close()
+            }
+
+            // YAML folds by indentation (lists under a key at the same indent too), XML by element.
+            let yaml = "name: app\nservers:\n- host: a\n  port: 1\n- host: b\nscript: |\n  echo hi\n  run\n"
+            let yr = FoldScanner.regions(yaml as NSString, kind: .indent(yaml: true))
+            let yheads = (0..<yr.count).map { (yaml as NSString).substring(with: (yaml as NSString).lineRange(for: NSRange(location: yr.start[$0] - 1, length: 0))) }
+            check(yheads == ["servers:\n", "- host: a\n", "script: |\n"], "YAML fold regions follow indentation (\(yheads))")
+            let xml = "<MPD>\n  <Period id=\"0\">\n    <AdaptationSet/>\n    <!-- <x>\n -->\n  </Period>\n</MPD>\n"
+            let xr = FoldScanner.regions(xml as NSString, kind: .tags(html: false))
+            check(xr.count == 2 && (xml as NSString).substring(from: xr.end[1]).hasPrefix("</Period>"), "XML fold regions are elements (self-closing and comments skipped)")
+            let html = "<ul>\n<li>a<br>\n<img src=x>\n</ul>\n<script>\nif (a < b) {}\n</script>\n"
+            let hr = FoldScanner.regions(html as NSString, kind: .tags(html: true))
+            check(hr.count == 2, "HTML: void elements don't open blocks and script text isn't parsed as tags (\(hr.count))")
+            let js = "function f() {\n  // }\n  const s = \"}\";\n  return [\n    1\n  ];\n}\n"
+            check(FoldScanner.regions(js as NSString, kind: .brackets(comments: true, singleQuotes: true, lineComments: true)).count == 2,
+                  "JS fold regions skip braces in comments and strings")
+        }
+
         // Go to Line, in both modes; Wrap Lines.
         do {
             let gd = JSONDocument()
@@ -454,12 +747,14 @@ enum SelfTest {
             }
             check(mapOK && m.item(atLine: 0) == nil && m.item(atLine: Int32(m.totalLines) + 1) == nil
                   && m.item(atLine: Int32(m.totalLines)) == ~m.root, "every pretty-printed line maps to its tree row")
-            gwc.tree.foldAll(true)
+            gwc.collapseAll(nil)
             let target = m.totalLines / 2
-            let okTree = gwc.goTo(spec: target.formatted())   // "22 002", with a separator
-            check(okTree && m.lineOfItem(gwc.tree.selected) == Int32(target) && m.rowOf(gwc.tree.selected) < m.rowItem.count
-                  && m.rowItem[m.rowOf(gwc.tree.selected)] == gwc.tree.selected,
-                  "Go to Line in the tree unfolds to the line and selects it")
+            let okFolded = gwc.goTo(spec: target.formatted())   // "22 002", with a separator
+            let at = gwc.textView.selectedRange().location
+            let atLine = (gwc.textView.string as NSString).substring(to: at).filter { $0 == "\n" }.count + 1
+            check(okFolded && atLine == target && gwc.folding.hiddenRange(at: at) == nil,
+                  "Go to Line unfolds what hides the line and puts the cursor there (line \(atLine) of \(target))")
+            gwc.expandAll(nil)
             gwc.setMode(.text)
             let okText = gwc.goTo(spec: "120:5")
             let sel = gwc.textView.selectedRange().location
@@ -481,6 +776,51 @@ enum SelfTest {
                 && gwc.textView.frame.width <= gwc.textScroll.contentView.documentVisibleRect.width + 1
             Settings.wrapLines = saved
             check(unwrapped && wrapped, "View › Wrap Lines switches wrapping on and off")
+            // Text mode: the current line gets a band that follows the cursor.
+            if let tv = gwc.textView as? DropTextView {
+                gwc.setMode(.text)
+                let ns = tv.string as NSString
+                let line3 = ns.lineRange(for: NSRange(location: 0, length: 0)).upperBound
+                let line3b = ns.lineRange(for: NSRange(location: line3, length: 0)).upperBound
+                tv.setSelectedRange(NSRange(location: 0, length: 0))
+                let r1 = tv.currentLineRect
+                tv.setSelectedRange(NSRange(location: line3b + 1, length: 0))
+                let r3 = tv.currentLineRect
+                let lh = tv.layoutManager!.defaultLineHeight(for: tv.font!)
+                check(r1 != nil && r3 != nil && abs((r3!.minY - r1!.minY) - 2 * lh) < 1 && abs(r1!.height - lh) < 1
+                      && r1!.minX == 0 && r1!.width >= tv.bounds.width,
+                      "Text mode highlights the current line across the full width, following the cursor")
+                gwc.setMode(.tree)
+            }
+            // A view's fill stays inside its bounds (an opaque status bar once painted over the editor).
+            do {
+                let tvw = TintView(color: .red)
+                tvw.frame = NSRect(x: 10, y: 10, width: 20, height: 20)
+                let host = NSView(frame: NSRect(x: 0, y: 0, width: 40, height: 40))
+                host.addSubview(tvw)
+                let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+                let shift = NSAffineTransform()
+                shift.translateX(by: 10, yBy: 10)   // the view's origin in the host
+                shift.concat()
+                tvw.draw(NSRect(x: -10, y: -10, width: 40, height: 40))   // a dirty rect past its bounds
+                NSGraphicsContext.restoreGraphicsState()
+                let scale = CGFloat(rep.pixelsWide) / host.bounds.width
+                let inside = rep.colorAt(x: Int(20 * scale), y: Int(20 * scale))?.redComponent ?? 0   // the view's middle
+                let outside = rep.colorAt(x: Int(3 * scale), y: Int(3 * scale))?.alphaComponent ?? 1    // a corner outside it
+                check(inside > 0.9 && outside < 0.01, "tint views fill only their own bounds, whatever rect they're asked to draw")
+            }
+            // The blur under the toolbar: real backdrop blur, over the document, under the bars.
+            let area = gwc.editorArea, edge = area.edge
+            area.layoutSubtreeIfNeeded()
+            let order = area.subviews
+            let docIndex = order.lastIndex { $0 is NSScrollView } ?? -1
+            let edgeIndex = order.firstIndex { $0 === edge } ?? -1
+            let barsIndex = order.firstIndex { $0.identifier?.rawValue == "overlay" && $0 !== edge } ?? -1
+            check(edge.usesBackdropBlur && edgeIndex > docIndex && barsIndex > edgeIndex
+                  && edge.frame.height > (gwc.textScroll.contentInsets.top) && edge.hitTest(NSPoint(x: 5, y: 5)) == nil,
+                  "the toolbar blur is a backdrop blur over the document, under the bars, and lets clicks through")
             gd.close()
         }
 

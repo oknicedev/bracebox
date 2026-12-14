@@ -4,11 +4,35 @@ import AppKit
 enum Syntax {
     case shell
     case diff
+    case javascript, typescript
+    case html, css
+    case xml, svg, dash, ttml
+    case yaml
+    case m3u8
+    case webvtt, srt, sbv, ass
+    case python
+    case markdown
 
     var label: String {
         switch self {
         case .shell: return "Shell Script"
         case .diff: return "Diff"
+        case .javascript: return "JavaScript"
+        case .typescript: return "TypeScript"
+        case .html: return "HTML"
+        case .css: return "CSS"
+        case .xml: return "XML"
+        case .svg: return "SVG"
+        case .dash: return "DASH Manifest"
+        case .ttml: return "TTML Subtitles"
+        case .yaml: return "YAML"
+        case .m3u8: return "HLS Playlist"
+        case .webvtt: return "WebVTT Subtitles"
+        case .srt: return "SRT Subtitles"
+        case .sbv: return "SBV Subtitles"
+        case .ass: return "ASS Subtitles"
+        case .python: return "Python"
+        case .markdown: return "Markdown"
         }
     }
 
@@ -17,13 +41,34 @@ enum Syntax {
     static let shellExtensions: Set<String> = ["sh", "bash", "zsh", "ksh", "dash", "command", "tool"]
     static let shellNames: Set<String> = ["sh", "bash", "zsh", "ksh", "dash", "ash"]
 
-    /// By extension, or by a `#!` line that runs a shell (`#!/bin/bash`, `#!/usr/bin/env zsh`, …).
+    /// The other languages, by extension.
+    static let byExtension: [String: Syntax] = [
+        "js": .javascript, "mjs": .javascript, "cjs": .javascript, "jsx": .javascript,
+        "ts": .typescript, "mts": .typescript, "cts": .typescript, "tsx": .typescript,
+        "html": .html, "htm": .html, "xhtml": .html,
+        "css": .css, "scss": .css, "less": .css,
+        "xml": .xml, "xsd": .xml, "xsl": .xml, "xslt": .xml, "rss": .xml, "atom": .xml, "smil": .xml, "ism": .xml, "ismc": .xml,
+        "svg": .svg, "mpd": .dash, "ttml": .ttml, "dfxp": .ttml,
+        "yaml": .yaml, "yml": .yaml,
+        "m3u8": .m3u8, "m3u": .m3u8,
+        "vtt": .webvtt, "webvtt": .webvtt, "srt": .srt, "sbv": .sbv, "ass": .ass, "ssa": .ass,
+        "py": .python, "pyw": .python, "pyi": .python,
+        "md": .markdown, "markdown": .markdown, "mdown": .markdown, "mkd": .markdown, "mdx": .markdown,
+    ]
+
+    /// Every extension that has a highlighter (all open as plain text).
+    static var allExtensions: Set<String> { shellExtensions.union(diffExtensions).union(byExtension.keys) }
+
+    /// By extension, by a `#!` line that runs a shell (`#!/bin/bash`, `#!/usr/bin/env zsh`, …), or
+    /// by how the file starts (`#EXTM3U`, `WEBVTT`, `<svg`, `<MPD`, `<!DOCTYPE html>`, …).
     static func detect(url: URL?, _ store: ByteStore) -> Syntax? {
         if let ext = url?.pathExtension.lowercased() {
             if shellExtensions.contains(ext) { return .shell }
             if diffExtensions.contains(ext) { return .diff }
+            if let s = byExtension[ext] { return s }
         }
         if looksLikeDiff(store) { return .diff }
+        if let s = sniff(store) { return s }
         let n = min(store.count, 128)
         guard n > 2, store.ptr[0] == UInt8(ascii: "#"), store.ptr[1] == UInt8(ascii: "!") else { return nil }
         var end = 2
@@ -31,8 +76,62 @@ enum Syntax {
         let line = String(decoding: UnsafeBufferPointer(start: store.ptr + 2, count: end - 2), as: UTF8.self)
         let words = line.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "/" }).map(String.init)
         // "#!/bin/bash" → […, "bash"]; "#!/usr/bin/env bash -e" → […, "env", "bash", "-e"]
-        if let i = words.firstIndex(of: "env"), i + 1 < words.count { return shellNames.contains(words[i + 1]) ? .shell : nil }
+        if let i = words.firstIndex(of: "env"), i + 1 < words.count {
+            if ["node", "deno", "bun"].contains(words[i + 1]) { return .javascript }
+            if words[i + 1].hasPrefix("python") { return .python }
+            return shellNames.contains(words[i + 1]) ? .shell : nil
+        }
+        if words.contains(where: { $0.hasPrefix("python") }) { return .python }
         return words.contains(where: shellNames.contains) ? .shell : nil
+    }
+
+    /// The usual extension for a new file in this language.
+    var fileExtension: String {
+        switch self {
+        case .shell: "sh"
+        case .diff: "diff"
+        case .javascript: "js"
+        case .typescript: "ts"
+        case .html: "html"
+        case .css: "css"
+        case .xml: "xml"
+        case .svg: "svg"
+        case .dash: "mpd"
+        case .ttml: "ttml"
+        case .yaml: "yaml"
+        case .m3u8: "m3u8"
+        case .webvtt: "vtt"
+        case .srt: "srt"
+        case .sbv: "sbv"
+        case .ass: "ass"
+        case .python: "py"
+        case .markdown: "md"
+        }
+    }
+
+    /// Formats recognisable from their first bytes.
+    static func sniff(_ store: ByteStore) -> Syntax? {
+        var i = store.count >= 3 && store.ptr[0] == 0xEF && store.ptr[1] == 0xBB && store.ptr[2] == 0xBF ? 3 : 0
+        while i < store.count, [0x20, 0x09, 0x0A, 0x0D].contains(store.ptr[i]) { i += 1 }
+        let n = min(store.count - i, 2048)
+        guard n > 3 else { return nil }
+        let head = String(decoding: UnsafeBufferPointer(start: store.ptr + i, count: n), as: UTF8.self)
+        if head.hasPrefix("#EXTM3U") { return .m3u8 }
+        if head.hasPrefix("WEBVTT") { return .webvtt }
+        if head.hasPrefix("[Script Info]") { return .ass }
+        if head.hasPrefix("<") {
+            let low = head.lowercased()
+            if low.contains("<svg") { return .svg }
+            if low.contains("<mpd") { return .dash }
+            if low.contains("<tt ") || low.contains("<tt>") || low.contains("<tt:tt") { return .ttml }
+            if low.hasPrefix("<!doctype html") || low.contains("<html") { return .html }
+            if low.hasPrefix("<?xml") { return .xml }
+            return nil
+        }
+        // SRT: a cue number, then a timing line.
+        let lines = head.split(separator: "\n", maxSplits: 2, omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if lines.count >= 2, !lines[0].isEmpty, lines[0].allSatisfy(\.isNumber), lines[1].contains("-->") { return .srt }
+        return nil
     }
 }
 
