@@ -1,0 +1,5 @@
+# site sources that must not be served: only index.html, og.jpg and install.sh are public
+.assetsignore
+README.md
+build.mjs
+.DS_Store
