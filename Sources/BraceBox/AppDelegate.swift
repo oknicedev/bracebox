@@ -40,6 +40,7 @@ final class BraceDocumentController: NSDocumentController {
     }
 }
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = buildMenu()
@@ -111,6 +112,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc func showSettings(_ sender: Any?) { SettingsWindowController.shared.showWindow(nil) }
 
+    /// About is a Settings pane, as in the other OK, nice! apps.
+    @objc func showAbout(_ sender: Any?) {
+        SettingsWindowController.shared.show(.about, animate: false)
+        SettingsWindowController.shared.showWindow(nil)
+    }
+
+    /// Checks GitHub now, or installs the update that's waiting; About shows how it goes.
+    @objc func checkForUpdates(_ sender: Any?) {
+        showAbout(nil)
+        let u = Updater.shared
+        if u.available != nil { u.installAndRestart() } else { Task { await u.check() } }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Updater.shared.start()   // once now (after a moment), then twice a day
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        Updater.shared.appWillTerminate()   // a downloaded update goes in as BraceBox quits
+    }
+
     @objc func showShortcuts(_ sender: Any?) {
         let a = NSAlert()
         a.messageText = "BraceBox Shortcuts"
@@ -130,6 +152,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(checkForUpdates(_:)) {
+            let u = Updater.shared
+            item.title = u.available.map { "Install BraceBox \($0.version) & Restart…" } ?? "Check for Updates…"
+            switch u.phase { case .checking, .downloading, .installing: return false; default: return u.canUpdateInPlace }
+        }
         if item.action == #selector(newFromClipboard(_:)) {
             return NSPasteboard.general.string(forType: .string)?.isEmpty == false
         }
@@ -159,7 +186,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let arrow = { (k: Int) in String(Character(UnicodeScalar(k)!)) }
 
         _ = submenu(name, [
-            item("About \(name)", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
+            item("About \(name)", #selector(showAbout(_:)), ""),
+            item("Check for Updates…", #selector(checkForUpdates(_:)), ""),
             .separator(),
             item("Settings…", #selector(showSettings(_:)), ","),
             .separator(),

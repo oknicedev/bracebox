@@ -35,7 +35,7 @@ enum Snapshot {
                 if args.contains("--custom") { UserDefaults.standard.set(savedTheme, forKey: "Theme") }
             }
             let wc = SettingsWindowController.shared
-            if value("--settings") == "themes" { wc.show(.themes, animate: false) }
+            if let p = value("--settings").flatMap(SettingsWindowController.Pane.init(rawValue:)) { wc.show(p, animate: false) }
             wc.window?.contentView?.layoutSubtreeIfNeeded()
             return save(wc.window!, to: out)
         }

@@ -1,5 +1,6 @@
 // Draws BraceBox's artwork with Core Graphics.
-//   swift draw.swift icon <out.png>    1024×1024 app icon master
+//   swift draw.swift icon <out.png>            1024×1024 app icon master
+//   swift draw.swift dmg  <out.png> <scale>    DMG window background (660×500 pt)
 import AppKit
 
 func color(_ hex: UInt32, _ a: CGFloat = 1) -> CGColor {
@@ -78,19 +79,123 @@ func drawIcon(_ c: CGContext, _ s: CGFloat) {
     c.restoreGState()
 }
 
+func blend(_ a: UInt32, _ b: UInt32, _ t: CGFloat) -> UInt32 {
+    func ch(_ v: UInt32, _ s: UInt32) -> CGFloat { CGFloat((v >> s) & 0xff) }
+    func mix(_ s: UInt32) -> UInt32 { UInt32(ch(a, s) + (ch(b, s) - ch(a, s)) * t) << s }
+    return mix(16) | mix(8) | mix(0)
+}
+
+// DMG window: light, on brand. Icons (100 pt) sit at x=170 and x=490, y=180 from the top; the
+// read-me sits at x=330, y=390. Coordinates below are in points from the top-left, like Finder's.
+func drawDMG(_ c: CGContext, scale k: CGFloat) {
+    let w = 660 * k, h = 500 * k
+    func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * k, y: h - y * k) }
+    c.drawLinearGradient(gradient([color(0xFFF8FC), color(0xF3FBFA), color(0xFFFBF0)]),
+                         start: CGPoint(x: 0, y: h), end: CGPoint(x: w, y: 0), options: [])
+
+    // Halftone field rising from the bottom edge, pink on the left fading to teal.
+    let spacing = 15 * k
+    var row = 0
+    var y: CGFloat = 0
+    while y < h * 0.55 {
+        var x = row % 2 == 0 ? 0 : spacing / 2
+        while x < w + spacing {
+            let fall = 1 - y / (h * 0.55)
+            let wave = 0.5 + 0.5 * sin(Double(x / k) * 0.035 + Double(y / k) * 0.05)
+            let r = spacing * 0.36 * fall * (0.45 + 0.55 * wave)
+            if r > 0.5 * k {
+                c.setFillColor(color(blend(pink, teal, min(1, max(0, x / w))), 0.07 + 0.12 * fall))
+                c.fillEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
+            }
+            x += spacing
+        }
+        y += spacing; row += 1
+    }
+    // Soft glow behind each icon.
+    for (cx, hex) in [(170 as CGFloat, pink), (490, teal)] {
+        let p = P(cx, 180)
+        c.drawRadialGradient(gradient([color(hex, 0.16), color(hex, 0)]), startCenter: p, startRadius: 0,
+                             endCenter: p, endRadius: 110 * k, options: [])
+    }
+
+    // From the app to Applications: a row of amber "boxes" along a little hop, growing as they
+    // go (the icon's core, on its way), then a teal chevron.
+    let from = P(244, 190), to = P(400, 186), ctrl = P(320, 150)
+    func bez(_ t: CGFloat) -> CGPoint {
+        let u = 1 - t
+        return CGPoint(x: u * u * from.x + 2 * u * t * ctrl.x + t * t * to.x,
+                       y: u * u * from.y + 2 * u * t * ctrl.y + t * t * to.y)
+    }
+    let steps = 7
+    for i in 0..<steps {
+        let f = CGFloat(i) / CGFloat(steps - 1)
+        let p = bez(f * 0.92)
+        let s = (5 + 3.5 * f) * k
+        c.addPath(CGPath(roundedRect: CGRect(x: p.x - s, y: p.y - s, width: 2 * s, height: 2 * s),
+                         cornerWidth: s * 0.5, cornerHeight: s * 0.5, transform: nil))
+        c.setFillColor(color(blend(amber, 0xF29A00, f), 0.4 + 0.55 * f))
+        c.fillPath()
+    }
+    let tip = P(430, 180)
+    c.setLineCap(.round); c.setLineJoin(.round)
+    c.setStrokeColor(color(0x0FA796)); c.setLineWidth(4.5 * k)
+    c.move(to: CGPoint(x: tip.x - 11 * k, y: tip.y + 13 * k))
+    c.addLine(to: tip)
+    c.addLine(to: CGPoint(x: tip.x - 11 * k, y: tip.y - 13 * k))
+    c.strokePath()
+
+    func text(_ s: String, size: CGFloat, weight: NSFont.Weight, hex: UInt32, alpha: CGFloat, y: CGFloat) {
+        let attr = NSAttributedString(string: s, attributes: [
+            .font: NSFont.systemFont(ofSize: size * k, weight: weight),
+            .foregroundColor: NSColor(cgColor: color(hex, alpha))!,
+        ])
+        let sz = attr.size()
+        attr.draw(at: CGPoint(x: (w - sz.width) / 2, y: h - y * k - sz.height / 2))
+    }
+    // Title with the family's off-register pink/teal ghosts.
+    for (dx, hex, a) in [(0 as CGFloat, pink, 0.5 as CGFloat), (2.4, teal, 0.5), (1.2, night, 0.92)] {
+        c.saveGState(); c.translateBy(x: dx * k, y: 0)
+        text("Install BraceBox", size: 24, weight: .bold, hex: hex, alpha: a, y: 52)
+        c.restoreGState()
+    }
+    text("Drag the app onto the Applications folder", size: 13, weight: .regular, hex: night, alpha: 0.55, y: 84)
+
+    // Step 2, as a chip: what to do once it's installed.
+    let line = NSAttributedString(string: "Then open any text file with it. Open it. Fold it. Fix it.", attributes: [
+        .font: NSFont.systemFont(ofSize: 12 * k, weight: .medium),
+        .foregroundColor: NSColor(cgColor: color(0x0B7F74))!,
+    ])
+    let ls = line.size()
+    let chip = CGRect(x: (w - ls.width) / 2 - 14 * k, y: h - 292 * k - 13 * k, width: ls.width + 28 * k, height: 26 * k)
+    c.addPath(CGPath(roundedRect: chip, cornerWidth: 13 * k, cornerHeight: 13 * k, transform: nil))
+    c.setFillColor(color(teal, 0.1)); c.fillPath()
+    c.addPath(CGPath(roundedRect: chip.insetBy(dx: 0.5 * k, dy: 0.5 * k), cornerWidth: 12.5 * k, cornerHeight: 12.5 * k, transform: nil))
+    c.setStrokeColor(color(teal, 0.3)); c.setLineWidth(1 * k); c.strokePath()
+    line.draw(at: CGPoint(x: (w - ls.width) / 2, y: chip.midY - ls.height / 2))
+
+    // Divider above the "Blocked by macOS?" read-me.
+    c.setStrokeColor(color(night, 0.10)); c.setLineWidth(1 * k)
+    c.move(to: P(230, 330)); c.addLine(to: P(430, 330)); c.strokePath()
+}
+
 func render(_ size: CGSize, to path: String, _ draw: (CGContext) -> Void) {
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height),
                                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    NSGraphicsContext.saveGraphicsState()
     let ctx = NSGraphicsContext(bitmapImageRep: rep)!
+    NSGraphicsContext.current = ctx   // text is drawn with AppKit
     draw(ctx.cgContext)
     ctx.flushGraphics()
+    NSGraphicsContext.restoreGraphicsState()
     try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
 }
 
 let args = CommandLine.arguments
-guard args.count >= 3, args[1] == "icon" else {
-    print("usage: swift draw.swift icon <out.png>")
-    exit(1)
+switch args.count >= 3 ? args[1] : "" {
+case "icon": render(CGSize(width: 1024, height: 1024), to: args[2]) { drawIcon($0, 1024) }
+case "dmg":
+    let k = CGFloat(Double(args.count > 3 ? args[3] : "1") ?? 1)
+    render(CGSize(width: 660 * k, height: 500 * k), to: args[2]) { drawDMG($0, scale: k) }
+default: print("usage: swift draw.swift icon|dmg <out.png> [scale]"); exit(1)
 }
-render(CGSize(width: 1024, height: 1024), to: args[2]) { drawIcon($0, 1024) }

@@ -1,0 +1,7 @@
+# Copy to scripts/signing.local (git-ignored) to sign builds with a certificate you own.
+# The scripts never pick a certificate by themselves; this file is your explicit choice.
+#
+# A self-signed certificate keeps one stable signer across updates (the in-app updater checks it).
+# Create one in Keychain Access → Certificate Assistant → Create a Certificate
+# (Identity Type: Self-Signed Root, Certificate Type: Code Signing).
+SIGN_IDENTITY="BraceBox Code Signing"

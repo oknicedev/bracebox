@@ -1,11 +1,14 @@
 # BraceBox
 
-**Open it. Fold it. Fix it.** An OK, nice! JSON viewer and editor for macOS. It's native Swift and
-AppKit, with no web views, and opens a 140 MB file in about two seconds.
+**Open it. Fold it. Fix it.** An OK, nice! text editor for macOS: fast and minimalist. It's native
+Swift and AppKit, with no web views, and opens a 140 MB file in about two seconds. It colours and
+folds code, markup, configs and subtitles, finds and replaces with regular expressions, compares
+files, and knows JSON especially well: validating, pretty-printing and diffing it by structure.
 
 ## What it does
 
-- **Opens any JSON**, whatever the extension (`.json`, `.txt`, `.log`, none). Invalid files open
+- **Opens any text file**: code, markup, configs, logs, subtitles, playlists, diffs. JSON is
+  recognised whatever the extension (`.json`, `.txt`, `.log`, none); invalid JSON opens
   as text, with the exact line and column of the problem and a **Show Error** button.
 - **One editor, with folding**: every file opens as text you can edit freely (select, copy, cut,
   paste, delete, type), with line numbers, live JSON validation and syntax colouring (in the
@@ -111,6 +114,43 @@ gives it null glyphs in bulk (no font lookups), a custom typesetter gives all of
 fragment, the closing line moves up beside its header, and drawing skips it. So a fold costs the same
 whatever its size.
 
+## Install
+
+Download **BraceBox.dmg** from the [latest release](https://github.com/oknicedev/bracebox/releases/latest)
+and drag BraceBox to Applications. Or, in Terminal (it checks the download and skips the macOS
+security dialog for this unnotarized build; [read the script](site/install.sh) first):
+
+```bash
+curl -fsSL https://bracebox.oknice.dev/install.sh | bash
+```
+
+## Updates and About
+
+BraceBox checks GitHub Releases for a new version at launch and twice a day. When there is one,
+**BraceBox › Install BraceBox x.y & Restart…** (or **Settings › About**, whose icon gets a red dot)
+downloads the zipped app, checks its SHA-256, that it is BraceBox at the expected version and that
+it's signed by the same signer as the running copy, then swaps it in as BraceBox quits and reopens.
+Documents with unsaved changes ask first; cancel, and the update goes in at the next quit instead.
+That check is BraceBox's only network call.
+
+**Settings › About** (also **BraceBox › About BraceBox**) shows the version (with a button that copies
+it for bug reports), the update status and links to the website, source code, issues and the
+MIT license.
+
+## Releasing
+
+```bash
+scripts/publish.sh 1.1               # bump, build, commit "Release v1.1", push, create the GitHub release
+scripts/publish.sh 1.1 notes/1.1.md  # with your own release notes
+```
+
+`scripts/release.sh` (which publish runs) builds a universal app, `dist/BraceBox.app.zip` + `.sha256`
+for the in-app update, and `dist/BraceBox-<version>.dmg` + `dist/BraceBox.dmg` for new installs. Builds
+are ad-hoc signed unless `scripts/signing.local` names a certificate you own (see the `.example`); keep
+the same signer from release to release, because the updater refuses an update signed by someone else.
+Set `NOTARY_PROFILE` to notarize. The always-latest download is
+`https://github.com/oknicedev/bracebox/releases/latest/download/BraceBox.dmg`.
+
 ## Build
 
 Needs Xcode 16 or later (Swift 6 toolchain) on macOS 14+.
@@ -127,7 +167,7 @@ Developer commands, all run on the same binary:
 .build/release/BraceBox --check a.json b.txt        # validate files
 .build/release/BraceBox --diff a.json b.json --dump # structural diff in the terminal
 .build/release/BraceBox --selftest sample.json      # edit/undo/save checks (expects "version" and "items[].name")
-.build/release/BraceBox --snapshot a.json out.png [--dark] [--fold] [--search q] [--regex] [--replace r] [--foldline n] [--scroll dy] [--diff b.json] [--theme id] [--font family] [--size n] [--settings [themes] [--custom]]
+.build/release/BraceBox --snapshot a.json out.png [--dark] [--fold] [--search q] [--regex] [--replace r] [--foldline n] [--scroll dy] [--diff b.json] [--theme id] [--font family] [--size n] [--settings [themes|about] [--custom]]
 ```
 
 © 2026 OK, nice! · Low drama, high five.
