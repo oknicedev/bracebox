@@ -18,6 +18,20 @@ enum SelfTest {
             try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) as? NSObject
         }
 
+        // Special characters: which get a mark, and what the status bar calls them.
+        do {
+            let s = "a b\tc\r\nd\u{00A0}e\u{200B}f\u{07}g\rh\n" as NSString
+            func m(_ i: Int) -> SpecialCharacters.Mark? { SpecialCharacters.mark(s.character(at: i), at: i, in: s) }
+            check(m(0) == nil && m(1) == .quiet("·") && m(3) == .quiet("→"), "special: space and tab marks, letters unmarked")
+            check(m(5) == SpecialCharacters.Mark.none && m(6) == .quiet("↵") && m(14) == .loud("␍") && m(16) == .quiet("¬"),
+                  "special: CRLF shows once as ↵, a lone CR as ␍, LF as ¬")
+            check(m(8) == .loud("⍽") && m(10) == .bar && m(12) == .loud("␇"), "special: no-break space, zero width space, bell")
+            check(SpecialCharacters.describe(at: 10, in: s) == "U+200B ZERO WIDTH SPACE"
+                  && SpecialCharacters.describe(at: 12, in: s) == "U+0007 BELL"
+                  && SpecialCharacters.isSpecial(s.character(at: 8), at: 8, in: s) && !SpecialCharacters.isSpecial(0x20, at: 1, in: s),
+                  "special: status bar names")
+        }
+
         let original = try! Data(contentsOf: url)
         let doc = JSONDocument()
         try! doc.read(from: url, ofType: "public.json")
@@ -853,6 +867,83 @@ enum SelfTest {
                   && edge.frame.height > (gwc.textScroll.contentInsets.top) && edge.hitTest(NSPoint(x: 5, y: 5)) == nil,
                   "the toolbar blur is a backdrop blur over the document, under the bars, and lets clicks through")
             gd.close()
+        }
+
+        // Unsaved changes: gutter marks from a line diff against the saved text, the toolbar pill,
+        // and undoing back to the saved text makes the document clean again.
+        do {
+            typealias M = ChangeTracker.Mark
+            let h = { (xs: [String]) in xs.map { ChangeTracker.hashes($0 as NSString, 0, ($0 as NSString).length)[0] } }
+            let saved = h(["a", "b", "c", "d", "e"])
+            check(ChangeTracker.marks(base: saved, b0: 0, b1: 5, current: h(["a", "B", "c", "x", "d"]), firstLine: 0)
+                  == [M(line: 1, count: 1, kind: .modified, removed: 1), M(line: 3, count: 1, kind: .added), M(line: 5, count: 0, kind: .deleted, removed: 1)],
+                  "changes: modified, added and deleted lines")
+
+            let url = fm.temporaryDirectory.appendingPathComponent("bracebox-changes-\(UUID().uuidString).txt")
+            let lines = (1...40).map { "line \($0)" }
+            try! (lines.joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
+            let d = JSONDocument()
+            try! d.read(from: url, ofType: "public.plain-text")
+            d.fileURL = url
+            d.makeWindowControllers()
+            guard let c = d.controller else { print("no controller"); return 1 }
+            c.window?.toolbar?.items.forEach { _ = $0 }
+            let tv = c.textView!, ns = { tv.string as NSString }
+            func at(_ line: Int) -> Int { ns().range(of: "line \(line)\n").location }
+            check(c.changes.marks.isEmpty && !d.isDocumentEdited && c.savePill.state == .clean, "changes: none when opened")
+            tv.insertText("!", replacementRange: NSRange(location: at(3) + 6, length: 0))          // line 3 changed
+            tv.insertText("new\n", replacementRange: NSRange(location: at(10), length: 0))         // a line before line 10
+            tv.insertText("", replacementRange: NSRange(location: at(30), length: ("line 30\n" as NSString).length))   // line 30 gone
+            c.changes.recomputeNow()
+            check(c.changes.marks == [M(line: 2, count: 1, kind: .modified, removed: 1), M(line: 9, count: 1, kind: .added), M(line: 30, count: 0, kind: .deleted, removed: 1)],
+                  "changes: typing marks the changed, added and deleted lines (\(c.changes.marks))")
+            check(d.isDocumentEdited && c.savePill.state == .edited(changes: 3, untitled: false), "changes: the pill says Edited · 3 changes")
+            check(c.changes.kind(atLine: 2) == .modified && c.changes.kind(atLine: 3) == nil && c.changes.deletion(atLine: 30),
+                  "changes: per-line lookups for the gutter")
+            tv.setSelectedRange(NSRange(location: 0, length: 0))
+            c.nextChange(nil)
+            let l1 = c.textRuler.lineIndex(of: tv.selectedRange().location)
+            c.nextChange(nil)
+            let l2 = c.textRuler.lineIndex(of: tv.selectedRange().location)
+            check(l1 == 2 && l2 == 9, "changes: Next Change goes from one to the next (\(l1 + 1), \(l2 + 1))")
+            for _ in 0..<3 { tv.undoManager?.undo() }
+            c.changes.recomputeNow()
+            check(tv.string == lines.joined(separator: "\n") + "\n" && c.changes.marks.isEmpty && !d.isDocumentEdited && c.savePill.state == .clean,
+                  "changes: undoing everything makes the document clean again")
+            tv.insertText("edit ", replacementRange: NSRange(location: 0, length: 0))
+            c.changes.recomputeNow()
+            var saveError: Error? = NSError(domain: "pending", code: 0)
+            d.save(to: url, ofType: "public.plain-text", for: .saveOperation) { saveError = $0 }
+            let until = Date().addingTimeInterval(3)
+            while saveError != nil && (saveError as NSError?)?.domain == "pending" && Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+            check(saveError == nil && !d.isDocumentEdited && c.savePill.state == .saved && c.changes.changeCount == 0
+                  && c.changes.kind(atLine: 0) == .modified && c.changes.opacity <= 1,
+                  "changes: saving says Saved, and the old bars start to fade")
+            tv.insertText("x", replacementRange: NSRange(location: 0, length: 0))
+            c.changes.recomputeNow()
+            check(c.changes.marks == [M(line: 0, count: 1, kind: .modified, removed: 1)] && d.isDocumentEdited, "changes: measured from the save, not the open")
+            // Typed at the end of a file that ends with a newline: every new line counts, blank ones too.
+            let endLoc = (tv.string as NSString).length
+            tv.insertText("more\n\nlast", replacementRange: NSRange(location: endLoc, length: 0))
+            c.changes.recomputeNow()
+            check(c.changes.marks.last == M(line: 40, count: 3, kind: .added), "changes: lines added at the end, blank ones included (\(c.changes.marks))")
+            check(c.changes.addedLines == 4 && c.changes.removedLines == 1 && !c.diffStat.isHidden,
+                  "changes: the status bar counts +\(c.changes.addedLines) −\(c.changes.removedLines)")
+            c.showUnsavedChanges(nil)
+            let sd = c.savedDiff
+            check(sd != nil && sd!.diff.added == 4 && sd!.diff.removed == 1 && sd!.diff.blocks.count == 2
+                  && sd!.diff.text(side: 0, sd!.diff.rowL[0]) == "edit line 1" && sd!.diff.text(side: 1, sd!.diff.rowR[0]) == "xedit line 1"
+                  && sd!.diff.status[0] == 1,
+                  "changes: side by side, the saved file against the text now")
+            check(TextDiffView.changedSpan("xedit line 1", "edit line 1") == (0, 1), "changes: the changed part of a line is picked out")
+            tv.insertText("y", replacementRange: NSRange(location: 0, length: 0))
+            c.changes.recomputeNow()
+            check(sd?.diff.added == 4 && sd?.diff.text(side: 1, 0) == "yxedit line 1", "changes: the side-by-side view follows typing")
+            sd?.close()
+            check(c.savedDiff == nil, "changes: closing it lets go")
+            d.updateChangeCount(.changeCleared)
+            d.close()
+            try? fm.removeItem(at: url)
         }
 
         // A file opened from the sidebar: the new tab's sidebar shows the same folder, expanded the

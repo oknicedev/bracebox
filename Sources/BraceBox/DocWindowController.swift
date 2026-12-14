@@ -6,6 +6,12 @@ extension NSToolbarItem.Identifier {
     static let compare = Self("compare")
     static let search = Self("search")
     static let fileSidebar = Self("fileSidebar")
+    static let saveState = Self("saveState")
+}
+
+extension Notification.Name {
+    /// A document's edited state changed: sidebars update their unsaved dots.
+    static let documentEditedChanged = Notification.Name("BraceBoxDocumentEditedChanged")
 }
 
 extension NSWindow.TabbingIdentifier {
@@ -27,6 +33,12 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     let textScroll = NSScrollView()
     private(set) var textView: NSTextView!
     private(set) var textRuler: TextRuler!
+    /// Lines changed since the last save (the gutter's bars) and the toolbar pill that sums them up.
+    let changes = ChangeTracker()
+    let savePill = SaveStatePill()
+    /// The status bar's "+N −M": lines added and removed since the save; click for the diff.
+    let diffStat = DiffStatButton()
+    private(set) var savedDiff: TextDiffWindowController?
     let folding = TextFolding()
     private let textUndo = UndoManager()
     private var textLoaded = false
@@ -168,6 +180,11 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         layout.folding = folding
         tv.folding = folding
         textRuler.folding = folding
+        changes.storage = storage
+        changes.lineIndex = { [weak self] in self?.textRuler.lineIndex(of: $0) ?? 0 }
+        changes.lineCount = { [weak self] in self?.textRuler.lineCount }
+        changes.onUpdate = { [weak self] in self?.changesUpdated() }
+        textRuler.changes = changes
         folding.onChange = { [weak self] in
             guard let self else { return }
             self.textRuler.needsDisplay = true
@@ -213,7 +230,11 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         pathLabel.isSelectable = true
         infoLabel.alignment = .right
         infoLabel.setContentCompressionResistancePriority(.defaultLow + 1, for: .horizontal)
-        let statusRow = NSStackView(views: [pathLabel, NSView(), infoLabel])
+        diffStat.target = self
+        diffStat.action = #selector(showUnsavedChanges(_:))
+        diffStat.isHidden = true
+        let statusRow = NSStackView(views: [pathLabel, NSView(), diffStat, infoLabel])
+        statusRow.setCustomSpacing(12, after: diffStat)
         statusRow.edgeInsets = NSEdgeInsets(top: 4, left: 18, bottom: 6, right: 18)
         let sep = NSBox()
         sep.boxType = .separator
@@ -322,6 +343,8 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         updateSidebarRoot()
         NotificationCenter.default.addObserver(self, selector: #selector(sidebarVisibilityChanged(_:)), name: .sidebarVisibilityChanged, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(applyWrap), name: .wrapLinesChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(applySpecialCharacters), name: .specialCharactersChanged, object: nil)
+        applySpecialCharacters()
         applyWrap()
 
         let toolbar = NSToolbar(identifier: "BraceBoxDocument")
@@ -351,7 +374,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     // MARK: Toolbar
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.fileSidebar, .fold, .compare, .flexibleSpace, .search]
+        [.fileSidebar, .fold, .compare, .saveState, .flexibleSpace, .search]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -380,6 +403,14 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             let item = NSToolbarItem(itemIdentifier: id)
             item.view = c
             item.label = "Fold"
+            return item
+        case .saveState:
+            let item = NSToolbarItem(itemIdentifier: id)
+            savePill.onClick = { [weak self] pill in self?.showSaveMenu(pill) }
+            item.view = savePill
+            item.label = "Saved State"
+            item.visibilityPriority = .high
+            updateSavePill(animated: false)
             return item
         case .fileSidebar:
             let item = NSToolbarItem(itemIdentifier: id)
@@ -480,6 +511,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         textValid = doc.isPlainText ? nil : doc.parseError != nil ? false : doc.model.isValid ? true : nil
         liveError = nil
         updateHighlighting(now: true)
+        changes.reset()
     }
 
     /// Switches between Tree and Text. Leaving Text with invalid JSON is refused (and the error shown).
@@ -532,6 +564,14 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     // MARK: Wrap lines, go to line
 
     @objc func toggleWrapLines(_ sender: Any?) { Settings.wrapLines.toggle() }
+
+    @objc func toggleSpecialCharacters(_ sender: Any?) { Settings.showSpecialCharacters.toggle() }
+
+    @objc func applySpecialCharacters() {
+        (textView.layoutManager as? FoldLayoutManager)?.showsSpecialCharacters = Settings.showSpecialCharacters
+        textView.needsDisplay = true
+        updateStatus()
+    }
 
     /// Text mode: wrap lines to the window (Settings.wrapLines) or let them run (horizontal scrolling).
     @objc func applyWrap() {
@@ -801,6 +841,114 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         updateStatus()
     }
 
+    // MARK: Saved state
+
+    override func setDocumentEdited(_ dirtyFlag: Bool) {
+        super.setDocumentEdited(dirtyFlag)
+        updateSavePill()
+        NotificationCenter.default.post(name: .documentEditedChanged, object: document)
+    }
+
+    /// The document was written to its file: the gutter's bars fade, the pill says "Saved".
+    func documentSaved() {
+        changes.reset(fade: true)
+        savedDiff?.refresh(saved: (textView.string as NSString).copy() as? NSString)
+        savePill.set(.saved)
+        updateSavePill()
+    }
+
+    func updateSavePill(animated: Bool = true) {
+        guard document != nil else { return }
+        if doc.isDocumentEdited {
+            savePill.set(.edited(changes: doc.mode == .text ? changes.changeCount : 0, untitled: doc.fileURL == nil), animated: animated)
+        } else if savePill.state != .saved {
+            savePill.set(.clean, animated: animated)
+        }
+    }
+
+    private func changesUpdated() {
+        guard document != nil else { return }   // a late update after the document closed
+        textRuler?.needsDisplay = true
+        updateDiffStat()
+        savedDiff?.refresh()
+        // Undone (or retyped) back to exactly what's saved: the document isn't edited any more.
+        if changes.isAtBaseline, doc.isDocumentEdited, doc.mode == .text, textLoaded, doc.fileURL != nil,
+           !doc.edited, doc.style == doc.originalStyle {
+            doc.updateChangeCount(.changeCleared)
+        }
+        updateSavePill()
+    }
+
+    private func updateDiffStat() {
+        let show = doc.mode == .text && textLoaded && doc.fileURL != nil && changes.changeCount > 0
+        diffStat.set(added: changes.addedLines, removed: changes.removedLines)
+        if diffStat.isHidden == show {
+            diffStat.isHidden = !show
+        }
+    }
+
+    /// Saved ↔ now, side by side. The saved side is read from the file, shown as BraceBox shows it
+    /// (so a minified file compares pretty-printed, as it's edited).
+    @objc func showUnsavedChanges(_ sender: Any?) {
+        guard doc.mode == .text, textLoaded else { return }
+        if let d = savedDiff { d.refresh(); d.showWindow(nil); d.go(to: 0); return }
+        var saved: NSString = ""
+        if let url = doc.fileURL {
+            let disk = JSONDocument()
+            do {
+                try disk.read(from: url, ofType: doc.fileType ?? "public.plain-text")
+                saved = String(decoding: disk.displayBytes(), as: UTF8.self) as NSString
+            } catch {
+                NSSound.beep()
+                return
+            }
+        }
+        let d = TextDiffWindowController(source: self, saved: saved)
+        savedDiff = d
+        d.showWindow(nil)
+        DispatchQueue.main.async { d.go(to: 0) }
+    }
+
+    func savedDiffClosed(_ d: TextDiffWindowController) { if savedDiff === d { savedDiff = nil } }
+
+    private func showSaveMenu(_ pill: NSView) {
+        let menu = NSMenu()
+        func add(_ title: String, _ sel: Selector, _ key: String = "", _ mods: NSEvent.ModifierFlags = .command, target: AnyObject? = nil) {
+            let i = menu.addItem(withTitle: title, action: sel, keyEquivalent: key)
+            i.keyEquivalentModifierMask = mods
+            i.target = target
+        }
+        add(doc.fileURL == nil ? "Save…" : "Save", #selector(NSDocument.save(_:)), "s", target: doc)
+        if doc.mode == .text, changes.changeCount > 0 {
+            menu.addItem(.separator())
+            if doc.fileURL != nil { add("Show Changes Side by Side", #selector(showUnsavedChanges(_:)), target: self) }
+            add("Next Change", #selector(nextChange(_:)), target: self)
+            add("Previous Change", #selector(previousChange(_:)), target: self)
+        }
+        if doc.fileURL != nil {
+            menu.addItem(.separator())
+            add("Revert to Saved…", #selector(NSDocument.revertToSaved(_:)), target: doc)
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: pill.bounds.maxY + 4), in: pill)
+    }
+
+    @objc func nextChange(_ sender: Any?) { goToChange(forward: true) }
+    @objc func previousChange(_ sender: Any?) { goToChange(forward: false) }
+
+    private func goToChange(forward: Bool) {
+        guard doc.mode == .text, textLoaded else { return }
+        changes.recomputeNow()
+        let here = textRuler.lineIndex(of: textView.selectedRange().location)
+        guard let line = forward ? changes.next(after: here) : changes.previous(before: here) else { NSSound.beep(); return }
+        _ = textRuler.lineCount   // line starts scanned to the end
+        let loc = min(textRuler.lineStart(line), (textView.string as NSString).length)
+        _ = folding.unfoldLines(touching: NSRange(location: loc, length: 0))
+        textView.setSelectedRange(NSRange(location: loc, length: 0))
+        textView.scrollRangeToVisible(NSRange(location: loc, length: 0))
+        window?.makeFirstResponder(textView)
+        textView.showFindIndicator(for: (textView.string as NSString).lineRange(for: NSRange(location: loc, length: 0)))
+    }
+
     // MARK: Text mode
 
     func undoManager(for view: NSTextView) -> UndoManager? { textUndo }
@@ -810,6 +958,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         if editedMask.contains(.editedCharacters) {
             textRuler?.invalidate(from: editedRange.location)
             folding.textEdited(editedRange, delta: delta)
+            changes.noteEdit(editedRange, newLength: textStorage.length)
         }
     }
 
@@ -1420,6 +1569,15 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             let li = textRuler.lineIndex(of: sel.location)
             let col = sel.location - textRuler.lineStart(li) + 1
             left = "Line \((li + 1).formatted()), Column \(col)" + (sel.length > 0 ? "   ·   \(sel.length.formatted()) selected" : "")
+            // With special characters shown, name the one at the cursor (or the one selected).
+            if Settings.showSpecialCharacters, sel.length <= 2 {
+                let ns = textView.string as NSString
+                if sel.location < ns.length, SpecialCharacters.isSpecial(ns.character(at: sel.location), at: sel.location, in: ns),
+                   sel.length == 0 || ns.rangeOfComposedCharacterSequence(at: sel.location) == sel,
+                   let name = SpecialCharacters.describe(at: sel.location, in: ns) {
+                    left += "   ·   " + name
+                }
+            }
         }
         if let note = lastReplaceNote {
             right = note
@@ -1657,6 +1815,13 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         switch item.action {
         case #selector(toggleWrapLines(_:)):
             item.state = Settings.wrapLines ? .on : .off
+            return true
+        case #selector(showUnsavedChanges(_:)):
+            return doc.mode == .text && textLoaded && doc.fileURL != nil && changes.changeCount > 0
+        case #selector(nextChange(_:)), #selector(previousChange(_:)):
+            return doc.mode == .text && textLoaded && changes.changeCount > 0
+        case #selector(toggleSpecialCharacters(_:)):
+            item.state = Settings.showSpecialCharacters ? .on : .off
             return true
         case #selector(goToLine(_:)):
             return doc.mode == .text ? textLoaded : doc.model.isValid

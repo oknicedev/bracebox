@@ -161,7 +161,7 @@ func drawDMG(_ c: CGContext, scale k: CGFloat) {
     text("Drag the app onto the Applications folder", size: 13, weight: .regular, hex: night, alpha: 0.55, y: 84)
 
     // Step 2, as a chip: what to do once it's installed.
-    let line = NSAttributedString(string: "Then open any text file with it. Open it. Fold it. Fix it.", attributes: [
+    let line = NSAttributedString(string: "Then open any text file with it. Big files. No big deal.", attributes: [
         .font: NSFont.systemFont(ofSize: 12 * k, weight: .medium),
         .foregroundColor: NSColor(cgColor: color(0x0B7F74))!,
     ])

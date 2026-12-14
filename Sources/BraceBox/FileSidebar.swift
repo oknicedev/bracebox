@@ -180,7 +180,23 @@ final class FileSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
     }
     var backgroundTint: NSColor { bg.color }
 
+    /// Open files with unsaved changes get an amber dot after their name.
+    @objc private func editedStatesChanged(_ note: Notification) {
+        outline.enumerateAvailableRowViews { row, r in
+            guard let n = outline.item(atRow: r) as? FileNode,
+                  let cell = row.view(atColumn: 0) as? FileCell else { return }
+            cell.setUnsaved(Self.hasUnsavedDocument(n.url), animated: true)
+        }
+    }
+
+    static func hasUnsavedDocument(_ url: URL) -> Bool {
+        NSDocumentController.shared.documents.contains { d in
+            d.isDocumentEdited && d.fileURL.map { samePath($0, url) } == true
+        }
+    }
+
     private func build() {
+        NotificationCenter.default.addObserver(self, selector: #selector(editedStatesChanged(_:)), name: .documentEditedChanged, object: nil)
         bg.translatesAutoresizingMaskIntoConstraints = false
         addSubview(bg)
 
@@ -594,8 +610,8 @@ final class FileSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
         guard let n = item as? FileNode else { return nil }
         let id = NSUserInterfaceItemIdentifier("file")
-        let cell = outlineView.makeView(withIdentifier: id, owner: nil) as? NSTableCellView ?? {
-            let c = NSTableCellView()
+        let cell = outlineView.makeView(withIdentifier: id, owner: nil) as? FileCell ?? {
+            let c = FileCell()
             c.identifier = id
             let iv = NSImageView()
             let tf = NSTextField(labelWithString: "")
@@ -608,14 +624,19 @@ final class FileSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
                 iv.centerYAnchor.constraint(equalTo: c.centerYAnchor),
                 iv.widthAnchor.constraint(equalToConstant: 16), iv.heightAnchor.constraint(equalToConstant: 16),
                 tf.leadingAnchor.constraint(equalTo: iv.trailingAnchor, constant: 6),
-                tf.trailingAnchor.constraint(lessThanOrEqualTo: c.trailingAnchor, constant: -2),
                 tf.centerYAnchor.constraint(equalTo: c.centerYAnchor),
+                c.dot.leadingAnchor.constraint(equalTo: tf.trailingAnchor, constant: 5),
+                c.dot.trailingAnchor.constraint(lessThanOrEqualTo: c.trailingAnchor, constant: -4),
+                c.dot.centerYAnchor.constraint(equalTo: c.centerYAnchor),
+                c.dot.widthAnchor.constraint(equalToConstant: 7), c.dot.heightAnchor.constraint(equalToConstant: 7),
             ])
+            tf.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             return c
         }()
         cell.textField?.stringValue = n.name
         cell.textField?.textColor = .labelColor
         cell.imageView?.image = icon(for: n)
+        cell.setUnsaved(!n.isDir && Self.hasUnsavedDocument(n.url), animated: false)
         cell.toolTip = n.url.path
         return cell
     }
@@ -649,4 +670,36 @@ final class MenuAction: NSObject {
     let action: () -> Void
     init(_ action: @escaping () -> Void) { self.action = action }
     @objc func run(_ sender: Any?) { action() }
+}
+
+/// A sidebar row: icon, name, and an amber dot while the file is open with unsaved changes.
+final class FileCell: NSTableCellView {
+    let dot = UnsavedDot()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        dot.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(dot)
+        dot.alphaValue = 0
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func setUnsaved(_ on: Bool, animated: Bool) {
+        guard dot.isOn != on else { return }
+        dot.isOn = on
+        dot.toolTip = on ? "Unsaved changes" : nil
+        if animated {
+            NSAnimationContext.runAnimationGroup { $0.duration = 0.2; dot.animator().alphaValue = on ? 1 : 0 }
+        } else {
+            dot.alphaValue = on ? 1 : 0
+        }
+    }
+}
+
+final class UnsavedDot: NSView {
+    var isOn = false
+    override func draw(_ dirtyRect: NSRect) {
+        AboutPane.amber.setFill()
+        NSBezierPath(ovalIn: bounds.insetBy(dx: 0.5, dy: 0.5)).fill()
+    }
 }

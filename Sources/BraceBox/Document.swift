@@ -239,6 +239,16 @@ final class JSONDocument: NSDocument {
         return Data(bytes: model.store.ptr, count: model.sourceCount)
     }
 
+    override func save(to url: URL, ofType typeName: String, for op: NSDocument.SaveOperationType,
+                       completionHandler: @escaping (Error?) -> Void) {
+        super.save(to: url, ofType: typeName, for: op) { [weak self] error in
+            if error == nil, op != .autosaveElsewhereOperation, op != .autosaveAsOperation, op != .saveToOperation {
+                self?.controller?.documentSaved()
+            }
+            completionHandler(error)
+        }
+    }
+
     override func revert(toContentsOf url: URL, ofType typeName: String) throws {
         try super.revert(toContentsOf: url, ofType: typeName)
         controller?.documentReloaded()

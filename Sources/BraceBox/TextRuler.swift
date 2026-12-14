@@ -5,6 +5,8 @@ import AppKit
 final class TextRuler: NSRulerView {
     weak var textView: NSTextView?
     weak var folding: TextFolding?
+    /// Lines changed since the last save: bars at the gutter's edge.
+    weak var changes: ChangeTracker?
     private var starts: [Int] = [0]
     private var scanned = 0
 
@@ -79,6 +81,42 @@ final class TextRuler: NSRulerView {
         drawHashMarksAndLabels(in: dirtyRect)
     }
 
+    private func changedAttrs(_ font: NSFont) -> [NSAttributedString.Key: Any] {
+        [.font: font, .foregroundColor: RowRenderer.shared.theme.foreground.withAlphaComponent(0.85)]
+    }
+
+    /// The bar for a changed line (as tall as the line, wrapped rows included), the notch where
+    /// lines were deleted, and a dot on a folded header whose inside has changes.
+    private func drawChange(_ c: ChangeTracker, line li: Int, kind: ChangeTracker.Kind?, start st: Int, end lineEnd: Int,
+                            frag: NSRect, y: CGFloat, in tv: NSTextView) {
+        guard let lm = tv.layoutManager else { return }
+        let x = ruleThickness - 4, a = c.opacity
+        if let kind {
+            var bottom = y + frag.height
+            if lineEnd > st, lineEnd - 1 < (tv.textStorage?.length ?? 0), folding?.hiddenRange(containing: lineEnd - 1) == nil {
+                let last = lm.lineFragmentRect(forGlyphAt: lm.glyphIndexForCharacter(at: lineEnd - 1), effectiveRange: nil)
+                bottom = max(bottom, convert(NSPoint(x: 0, y: last.maxY + tv.textContainerOrigin.y), from: tv).y)
+            }
+            ChangeTracker.color(kind).withAlphaComponent(a).setFill()
+            NSBezierPath(roundedRect: NSRect(x: x, y: y + 1, width: 3, height: max(3, bottom - y - 2)), xRadius: 1.5, yRadius: 1.5).fill()
+        }
+        if c.deletion(atLine: li) {
+            // A small wedge pointing into the text, on the line's top edge.
+            let p = NSBezierPath()
+            p.move(to: NSPoint(x: x - 2, y: y - 4)); p.line(to: NSPoint(x: x + 4, y: y)); p.line(to: NSPoint(x: x - 2, y: y + 4)); p.close()
+            ChangeTracker.color(.deleted).withAlphaComponent(a).setFill()
+            p.fill()
+        }
+        if let f = folding, let k = f.region(onLine: st, lineEnd), f.isFolded(f.range(ofRegion: k)) {
+            let inside = f.range(ofRegion: k)
+            let lastLine = lineIndex(of: max(st, NSMaxRange(inside) - 1))
+            if lastLine > li, c.hasChange(in: (li + 1)...lastLine) {
+                AboutPane.amber.withAlphaComponent(a).setFill()
+                NSBezierPath(ovalIn: NSRect(x: x - 0.5, y: y + frag.height / 2 - 2, width: 4, height: 4)).fill()
+            }
+        }
+    }
+
     override func drawHashMarksAndLabels(in rect: NSRect) {
         guard let tv = textView, let lm = tv.layoutManager, let tc = tv.textContainer, let s = tv.textStorage?.mutableString else { return }
         let len = s.length
@@ -112,8 +150,12 @@ final class TextRuler: NSRulerView {
             let label = String(li + 1) as NSString
             let size = label.size(withAttributes: attrs)
             widest = max(widest, size.width)
-            label.draw(at: NSPoint(x: chevronX - 3 - size.width, y: y + (frag.height - size.height) / 2), withAttributes: attrs)
             let lineEnd = li + 1 < starts.count ? starts[li + 1] - 1 : len
+            let changed = changes?.kind(atLine: li)
+            // A changed line's number stands out a little, in the text colour.
+            label.draw(at: NSPoint(x: chevronX - 3 - size.width, y: y + (frag.height - size.height) / 2),
+                       withAttributes: changed == nil ? attrs : changedAttrs(font))
+            if let c = changes { drawChange(c, line: li, kind: changed, start: st, end: lineEnd, frag: frag, y: y, in: tv) }
             if let f = folding, let k = f.region(onLine: st, lineEnd) {
                 let folded = f.isFolded(f.range(ofRegion: k))
                 let cx = chevronX + 7, cy = y + frag.height / 2, s: CGFloat = 3.6

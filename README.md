@@ -1,6 +1,6 @@
 # BraceBox
 
-**Open it. Fold it. Fix it.** An OK, nice! text editor for macOS: fast and minimalist. It's native
+**Big files. No big deal.** An OK, nice! text editor for macOS: fast and minimalist. It's native
 Swift and AppKit, with no web views, and opens a 140 MB file in about two seconds. It colours and
 folds code, markup, configs and subtitles, finds and replaces with regular expressions, compares
 files, and knows JSON especially well: validating, pretty-printing and diffing it by structure.
@@ -113,6 +113,20 @@ Folded text stays in the text storage, but TextKit never works through it: a cus
 gives it null glyphs in bulk (no font lookups), a custom typesetter gives all of it a single empty line
 fragment, the closing line moves up beside its header, and drawing skips it. So a fold costs the same
 whatever its size.
+- **Unsaved changes, at a glance**: bars in the gutter mark lines added (teal) or changed (amber)
+  since the last save, and a pink notch shows where lines were deleted (a folded line with changes
+  inside gets a dot). The toolbar says **Edited · 3 changes**; click it to save, jump to the next
+  or previous change (⌃⌥⌘↓ / ⌃⌥⌘↑) or revert. On save it turns into a teal **✓ Saved** and the bars
+  fade away. Undo back to the saved text and the document is clean again. Open files with unsaved
+  changes get an amber dot in the sidebar.
+- **What changed since the save**: the status bar counts lines added and removed (**+12 −3**, green
+  and red). Click it (or **View › Show Unsaved Changes**, ⌥⌘U) for the saved file and the text now
+  side by side: changed lines paired up with the changed part picked out, unchanged stretches
+  folded away (click to show), ⌥⌘↓ / ⌥⌘↑ from change to change. It follows along as you type.
+- **Show Special Characters** (View menu, ⌥⌘I): faint marks for spaces (·), tabs (→) and line ends
+  (¬, or ↵ for Windows line ends), and accent-coloured ones for what you'd never spot: non-breaking
+  and odd-width spaces, zero-width characters, direction marks, byte-order marks, soft hyphens and
+  control characters. Put the cursor on one and the status bar names it (`U+200B ZERO WIDTH SPACE`).
 
 ## Install
 
@@ -167,7 +181,7 @@ Developer commands, all run on the same binary:
 .build/release/BraceBox --check a.json b.txt        # validate files
 .build/release/BraceBox --diff a.json b.json --dump # structural diff in the terminal
 .build/release/BraceBox --selftest sample.json      # edit/undo/save checks (expects "version" and "items[].name")
-.build/release/BraceBox --snapshot a.json out.png [--dark] [--fold] [--search q] [--regex] [--replace r] [--foldline n] [--scroll dy] [--diff b.json] [--theme id] [--font family] [--size n] [--settings [themes|about] [--custom]]
+.build/release/BraceBox --snapshot a.json out.png [--dark] [--fold] [--search q] [--regex] [--replace r] [--foldline n] [--scroll dy] [--special] [--changes [--savediff]] [--diff b.json] [--theme id] [--font family] [--size n] [--settings [themes|about] [--custom]]
 ```
 
 © 2026 OK, nice! · Low drama, high five.
