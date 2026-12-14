@@ -95,6 +95,8 @@ final class FileSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
     }
     var onCompare: ((URL) -> Void)?
     private(set) var root: URL?
+    /// Called after the folder shown changes.
+    var onRootChange: (() -> Void)?
 
     let outline = SidebarOutline()
     private let scroll = NSScrollView()
@@ -114,11 +116,16 @@ final class FileSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
     required init?(coder: NSCoder) { fatalError() }
     deinit { watcher?.cancel() }
 
+    /// The sidebar's background: the theme's document colour (see-through themes: nothing, so the
+    /// window's tint shows, as behind the document).
+    private let bg = TintView(color: .clear)
+
+    func applyTheme(_ t: Theme) {
+        bg.color = t.canvas
+    }
+    var backgroundTint: NSColor { bg.color }
+
     private func build() {
-        let bg = NSVisualEffectView()
-        bg.material = .sidebar
-        bg.blendingMode = .behindWindow
-        bg.state = .followsWindowActiveState
         bg.translatesAutoresizingMaskIntoConstraints = false
         addSubview(bg)
 
@@ -192,7 +199,7 @@ final class FileSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
             bg.leadingAnchor.constraint(equalTo: leadingAnchor), bg.trailingAnchor.constraint(equalTo: trailingAnchor),
             bg.topAnchor.constraint(equalTo: topAnchor), bg.bottomAnchor.constraint(equalTo: bottomAnchor),
             header.leadingAnchor.constraint(equalTo: leadingAnchor), header.trailingAnchor.constraint(equalTo: trailingAnchor),
-            header.topAnchor.constraint(equalTo: topAnchor),
+            header.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),   // below the (transparent) toolbar
             scroll.leadingAnchor.constraint(equalTo: leadingAnchor), scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
             scroll.topAnchor.constraint(equalTo: header.bottomAnchor), scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
             emptyBox.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
@@ -221,6 +228,7 @@ final class FileSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
         outline.reloadData()
         updateNone()
         revealCurrent()
+        onRootChange?()
     }
 
     private func updateNone() { noneLabel.isHidden = root == nil || !(top.children ?? []).isEmpty }

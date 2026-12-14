@@ -1,33 +1,56 @@
 # BraceBox
 
 **Open it. Fold it. Fix it.** An OK, nice! JSON viewer and editor for macOS. It's native Swift and
-AppKit, with no web views, and opens a 140 MB file in under a second.
+AppKit, with no web views, and opens a 140 MB file in about two seconds.
 
 ## What it does
 
 - **Opens any JSON**, whatever the extension (`.json`, `.txt`, `.log`, none). Invalid files open
   as text, with the exact line and column of the problem and a **Show Error** button.
-- **Tree view**: pretty-printed, syntax colored, with line numbers. Fold any object or array from the
-  gutter chevron, ←/→ or Space (⌥ folds everything inside). Collapse or expand everything with
-  ⌥⌘← / ⌥⌘→.
-- **Text view** (⌘2): an editor with line numbers, live validation and JSON syntax colouring (in
-  the theme's colours, for the lines on screen, so it stays fast on huge files), for free-form edits.
-- **Wrap Lines** (⌃⌘W, on by default): Text mode wraps long lines to the window. This keeps
-  scrolling fast in files with very long lines (minified or single-line records); turn it off to
-  scroll sideways instead.
-- **Go to Line** (⌘L): jump to a line; in Text mode `line:column` works too. In the tree, folded
-  objects open up to show the line.
+- **One editor, with folding**: every file opens as text you can edit freely (select, copy, cut,
+  paste, delete, type), with line numbers, live JSON validation and syntax colouring (in the
+  theme's colours, for the lines on screen, so it stays fast on huge files). Minified JSON opens
+  pretty-printed. The line with the cursor is highlighted.
+- **Folding**: click a chevron in the gutter to fold an object, array or block to `{⋯}` (⌥-click
+  folds everything inside too); click the `⋯` to open it again. ⌥⌘[ / ⌥⌘] fold and unfold at the
+  cursor; ⌥⌘← / ⌥⌘→ collapse and expand everything. Collapse All leaves a single block around the
+  whole file open (a JSON root, an XML root element), so its insides fold instead. Folding takes
+  about as long for a block of a hundred million characters as for one of ten. JSON, JavaScript, TypeScript and CSS fold by brackets, YAML and
+  Python by indentation, XML, SVG, DASH, TTML and HTML by element. Folded text is still there:
+  selecting, copying or deleting across a fold includes it, the cursor steps over it, and search,
+  Go to Line and errors open the folds they land in.
+- **Wrap Lines** (⌃⌘W, on by default): long lines wrap to the window. This keeps scrolling fast in
+  files with very long lines; turn it off to scroll sideways instead.
+- **Go to Line** (⌘L): jump to a line, or `line:column`.
 - **Drag and drop**: drop files anywhere on a window to open them (in tabs); drop a folder to
   browse it in the sidebar; hold ⌥ while dropping a file to compare it with the current one.
-- **Plain text**: `.txt`, `.md`, `.log`, `.csv`, `.yaml` and other text files open as plain text,
-  with no JSON checking, tree or formatting. Files with no (or an unknown) extension open as JSON
+- **Plain text**: `.txt`, `.log`, `.csv` and other text files open as plain text,
+  with no JSON checking or formatting. Files with no (or an unknown) extension open as JSON
   when they start with `{` or `[`, otherwise as plain text. View › Plain Text (⌘3) switches either
   way.
+- **New documents** (⌘N, ⌘T) start empty, as plain text. Until saved they follow what you type or
+  paste: `{` or `[` makes JSON (validated, saved as typed, with the indentation you use), a `#!` line,
+  `<svg`, `WEBVTT`, a diff and so on pick that language. Minified JSON pasted into an empty new document (or over
+  all of it) is pretty-printed with 2 spaces, and saves that way. Save suggests a matching extension (`.json`,
+  `.sh`, `.svg`… or `.txt`), and the name you save under settles the language.
 - **Shell scripts**: `.sh`, `.bash`, `.zsh` and files starting with a shell `#!` line open as
   plain text with syntax colouring (comments, strings, `$variables`, keywords, numbers). Saving
   keeps a script executable.
-- **Search** (⌘F, or just start typing): searches keys and values case-insensitively. Matches
-  inside folded objects are revealed. ⌘G / ⇧⌘G or Return / ⇧Return step through them; the search
+- **Code, markup, playlists and subtitles** open as coloured plain text, by extension or by how the
+  file starts:
+  - JavaScript and TypeScript (`.js`, `.mjs`, `.ts`, `.tsx`…)
+  - HTML, with the CSS and JavaScript inside `<style>` and `<script>` coloured too
+  - CSS, SCSS and Less
+  - XML, SVG, DASH manifests (`.mpd`) and TTML/DFXP subtitles
+  - YAML
+  - HLS playlists (`.m3u8`): tags, attributes, values and URIs
+  - WebVTT, SRT, SBV and ASS/SSA subtitles: timings, cue settings, tags and notes
+  - Python (also scripts starting with a `python` `#!` line)
+  - Markdown: headings, emphasis, code, links, lists, tables, quotes and YAML front matter;
+    fenced code blocks that name their language (```` ```js ````, ```` ```python ````…) are coloured as that language
+
+  The status bar names the language. Files over a million characters open uncoloured.
+- **Search** (⌘F): searches the text case-insensitively. Matches inside folds are revealed. ⌘G / ⇧⌘G or Return / ⇧Return step through them; the search
   field shows where you are ("3 of 12").
 - **Find and Replace** (⌥⌘F): replace the current match or all of them, as one undo step.
   Regular expressions (⌥⌘R) work in search and replace, with `$1` group references; Match Case is
@@ -35,7 +58,8 @@ AppKit, with no web views, and opens a 140 MB file in under a second.
 - **Tabs**: files open as tabs of the front window (switch off in Settings › General). ⌘T or the
   tab bar's + makes a new tab.
 - **Sidebar** (⌃⌘S): the current file's folder as a tree of subfolders and every file BraceBox can
-  open: JSON and text files, and files with no extension whose start looks like text. Binaries
+  open: JSON and text files, and files with no extension whose start looks like text. It uses the
+  theme's document colour. A new document shows the folder last used. Binaries
   (images, archives, PDFs, Office files and the like) are left out. Click a file (or select it and press
   Return) to open it in a tab; ↑ shows the enclosing folder. Right-click to rename a file or folder (in
   place, like Finder; open documents follow the rename), compare a file with the current one, show
@@ -45,18 +69,19 @@ AppKit, with no web views, and opens a 140 MB file in under a second.
   Frost, Paper, Midnight, Solarized Light/Dark, High Contrast) and your own: + makes an editable
   copy of the selected theme, where you set its name, light/dark window, eight colors, opacity and
   frosted glass. Changes show live in every window.
-- **Edit in place**: Return edits a value, ⇧Return renames a key, ⌘Return adds an item, ⌘D duplicates
-  and ⌫ deletes. Valid JSON is kept as typed (`42`, `true`, `{"a": 1}`); anything else becomes a string.
-  Objects and arrays open in a text sheet. Everything undoes.
-- **Save** keeps your file's formatting: an untouched file is written back byte-for-byte, and edits
-  keep the detected indent (2 or 4 spaces, tabs or minified), line endings and trailing newline.
-  The Format menu re-indents or minifies.
+- **Window**: the document runs under a transparent toolbar. The content behind the toolbar is blurred
+  (backdrop blur, as macOS draws its own scroll edges), strongest at the top and easing out just below the
+  toolbar (and below the replace bar when it's open), so the toolbar items float over it. The first
+  line starts a few points below that, clear of the blur. The replace bar and its field, toggles and buttons use the theme's colours.
+- **Save** keeps your file's formatting: an untouched file is written back byte-for-byte. A minified
+  file is shown pretty-printed but saved minified, edits included (while it's valid JSON). The
+  Format menu re-indents the text (2 or 4 spaces, tabs) or sets the file to save minified; the
+  status bar says how it saves. Undo takes back either.
 - **Diff** two files (⇧⌘K from a document, ⌥⇧⌘K for any two files, or ⌥-drop a file onto a window).
   It's structural: object key order is ignored, arrays are aligned item by item, and changed values
   are highlighted. Unchanged runs collapse to a clickable line; ⌥⌘↑ / ⌥⌘↓ jumps between differences.
 - **Diff files** (`.diff`, `.patch`, or any unified diff such as `git diff` output) open as text with
   file and hunk headers dimmed, and added and removed lines tinted.
-- **Copy Path** (⌥⌘C) gives the JSONPath of the selection, for example `$.items[4].address.city`.
 
 Numbers keep their exact text (no float rounding of `12345678901234567890`), and strings keep their
 escapes.
@@ -68,15 +93,19 @@ A 142 MB file, with 5.4 million values and 6.6 million lines, on an M-series Mac
 | | |
 |---|---|
 | read + parse | ~0.3 s (Foundation's `JSONSerialization` alone takes ~0.8 s) |
-| open to first paint, including app launch | under 1 s |
-| search all keys and values | ~75 ms |
-| regex search all keys and values | ~0.65 s |
-| fold all / expand all | ~5 ms / ~40 ms |
+| open in the editor, to first paint, including app launch | ~1.6–2 s |
+| fold the root of that file (everything but two lines) | ~1 s |
+| an 87 MB minified file: open pretty-printed and Collapse All (1.2 million folds), including launch | ~2.8 s |
 | save, pretty or minified | 0.1–0.3 s |
 | structural diff of two 1 MB files | ~10 ms |
 
-The parser reads bytes into a flat node table, with no per-value objects. The tree draws only the rows on
-screen, and line numbers come from per-subtree line counts, so no text is generated.
+The parser reads bytes into a flat node table, with no per-value objects; it validates, pretty-prints
+minified files and drives the diff. The editor is TextKit 1 with non-contiguous layout, so only what's on
+screen is laid out. Folds find their regions in one pass over the text (in the background for big files).
+Folded text stays in the text storage, but TextKit never works through it: a custom glyph generator
+gives it null glyphs in bulk (no font lookups), a custom typesetter gives all of it a single empty line
+fragment, the closing line moves up beside its header, and drawing skips it. So a fold costs the same
+whatever its size.
 
 ## Build
 
@@ -94,7 +123,7 @@ Developer commands, all run on the same binary:
 .build/release/BraceBox --check a.json b.txt        # validate files
 .build/release/BraceBox --diff a.json b.json --dump # structural diff in the terminal
 .build/release/BraceBox --selftest sample.json      # edit/undo/save checks (expects "version" and "items[].name")
-.build/release/BraceBox --snapshot a.json out.png [--dark] [--fold] [--search q] [--regex] [--replace r] [--text] [--diff b.json] [--theme id] [--font family] [--size n] [--settings [themes] [--custom]]
+.build/release/BraceBox --snapshot a.json out.png [--dark] [--fold] [--search q] [--regex] [--replace r] [--foldline n] [--scroll dy] [--diff b.json] [--theme id] [--font family] [--size n] [--settings [themes] [--custom]]
 ```
 
 © 2026 OK, nice! · Low drama, high five.

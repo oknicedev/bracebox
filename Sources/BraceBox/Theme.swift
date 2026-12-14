@@ -40,6 +40,13 @@ struct Theme: Equatable {
         }
     }
 
+    /// The selected row in Tree mode and the current line in Text mode.
+    func currentLineColor(focused: Bool) -> NSColor {
+        if focused { return NSColor.selectedContentBackgroundColor.withAlphaComponent(0.22) }
+        if self == .system { return NSColor.unemphasizedSelectedContentBackgroundColor }
+        return isTranslucent ? foreground.withAlphaComponent(0.1) : wash(0.09)
+    }
+
     /// A faint tint of the foreground over the background, for gutters and gaps.
     func wash(_ fraction: CGFloat) -> NSColor {
         background.blended(withFraction: fraction, of: foreground) ?? background
@@ -246,6 +253,16 @@ enum Settings {
             }
         }
     }
+    /// The folder the sidebar showed last (in the window last used), for new documents.
+    static var lastFolder: URL? {
+        get {
+            guard let path = UserDefaults.standard.string(forKey: "LastFolder") else { return nil }
+            var isDir: ObjCBool = false
+            return FileManager.default.fileExists(atPath: path, isDirectory: &isDir) && isDir.boolValue ? URL(fileURLWithPath: path, isDirectory: true) : nil
+        }
+        set { UserDefaults.standard.set(newValue?.path, forKey: "LastFolder") }
+    }
+
     static var showSidebar: Bool {
         get { UserDefaults.standard.object(forKey: "ShowSidebar") as? Bool ?? true }
         set {

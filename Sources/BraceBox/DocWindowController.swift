@@ -26,7 +26,8 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     private var gutter: Gutter!
     let textScroll = NSScrollView()
     private(set) var textView: NSTextView!
-    private var textRuler: TextRuler!
+    private(set) var textRuler: TextRuler!
+    let folding = TextFolding()
     private let textUndo = UndoManager()
     private var textLoaded = false
     private var textChanged = false
@@ -57,7 +58,15 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     private var statusWork = false
 
     let sidebar = FileSidebar(frame: NSRect(x: 0, y: 0, width: 230, height: 400))
-    let split = NSSplitView()
+    let split = ThemedSplitView()
+    let editorArea = EditorArea()
+    private let topBars = NSStackView()
+    /// Behind the replace bar and error banner: the theme's gutter tone (glass under it only for
+    /// see-through themes).
+    private let topGlass = NSVisualEffectView()
+    private let topTint = TintView(color: .clear)
+    /// The status bar's own fill (the window background under it is the system's, not the theme's).
+    private let statusBG = TintView(color: .clear)
     private let frost = NSVisualEffectView()
     private let tint = TintView(color: .clear)
     /// For untitled documents: the folder the sidebar shows (inherited from the tab it came from).
@@ -65,7 +74,10 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
 
     init() {
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 740),
-                         styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: true)
+                         styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                         backing: .buffered, defer: true)
+        // The document runs under a transparent toolbar; the system blurs it there (as in Maps).
+        w.titlebarAppearsTransparent = true
         w.minSize = NSSize(width: 520, height: 320)
         w.center()
         w.tabbingIdentifier = .document
@@ -107,8 +119,11 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
 
         // Plain-text editor (TextKit 1 with non-contiguous layout copes best with very large text).
         let storage = NSTextStorage()
-        let layout = NSLayoutManager()
+        let layout = FoldLayoutManager()
         layout.allowsNonContiguousLayout = true
+        let glyphGenerator = FoldGlyphGenerator(), typesetter = FoldTypesetter()
+        layout.glyphGenerator = glyphGenerator
+        layout.typesetter = typesetter
         storage.addLayoutManager(layout)
         let container = NSTextContainer(containerSize: NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude))
         container.widthTracksTextView = false
@@ -147,8 +162,20 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         textScroll.verticalRulerView = textRuler
         textScroll.hasVerticalRuler = true
         textScroll.rulersVisible = true
+        folding.textView = tv
+        tv.pasteFilter = { [weak self] in self?.prettyPaste($0) }
+        layout.delegate = folding
+        layout.folding = folding
+        tv.folding = folding
+        textRuler.folding = folding
+        folding.onChange = { [weak self] in
+            guard let self else { return }
+            self.textRuler.needsDisplay = true
+            DispatchQueue.main.async { [weak self] in self?.highlightVisibleJSON() }
+            self.foldControl?.isEnabled = self.folding.regions.count > 0
+        }
 
-        let main = NSView()
+        let main = editorArea
         for s in [treeScroll, textScroll] {
             main.addSubview(s)
             NSLayoutConstraint.activate([
@@ -191,6 +218,12 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         let sep = NSBox()
         sep.boxType = .separator
         let status = NSStackView(views: [sep, statusRow])
+        statusBG.translatesAutoresizingMaskIntoConstraints = false
+        status.addSubview(statusBG, positioned: .below, relativeTo: nil)
+        NSLayoutConstraint.activate([
+            statusBG.leadingAnchor.constraint(equalTo: status.leadingAnchor), statusBG.trailingAnchor.constraint(equalTo: status.trailingAnchor),
+            statusBG.topAnchor.constraint(equalTo: status.topAnchor), statusBG.bottomAnchor.constraint(equalTo: status.bottomAnchor),
+        ])
         status.orientation = .vertical
         status.spacing = 0
 
@@ -225,15 +258,51 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         replaceBar.isHidden = true
         replaceBar.setContentHuggingPriority(.required, for: .vertical)
 
-        let stack = NSStackView(views: [replaceBar, errorBox, main, status])
+        // The replace bar and error banner float just below the toolbar, over the document, on a
+        // header material; the document's insets grow by their height (see EditorArea).
+        topBars.orientation = .vertical
+        topBars.spacing = 0
+        topBars.addArrangedSubview(replaceBar)
+        topBars.addArrangedSubview(errorBox)
+        topGlass.material = .headerView
+        topGlass.blendingMode = .withinWindow
+        topGlass.state = .followsWindowActiveState
+        editorArea.edge.identifier = NSUserInterfaceItemIdentifier("overlay")
+        main.addSubview(editorArea.edge)   // over the document, under the bars
+        let overlay = NSView()   // one view holding the floating bars (so tools can find them)
+        overlay.identifier = NSUserInterfaceItemIdentifier("overlay")
+        overlay.translatesAutoresizingMaskIntoConstraints = false
+        main.addSubview(overlay)
+        for v in [topGlass, topTint, topBars] as [NSView] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            overlay.addSubview(v)
+        }
+        NSLayoutConstraint.activate([
+            overlay.leadingAnchor.constraint(equalTo: topBars.leadingAnchor), overlay.trailingAnchor.constraint(equalTo: topBars.trailingAnchor),
+            overlay.topAnchor.constraint(equalTo: topBars.topAnchor), overlay.bottomAnchor.constraint(equalTo: topBars.bottomAnchor),
+        ])
+        NSLayoutConstraint.activate([
+            topBars.leadingAnchor.constraint(equalTo: main.leadingAnchor), topBars.trailingAnchor.constraint(equalTo: main.trailingAnchor),
+            topBars.topAnchor.constraint(equalTo: main.safeAreaLayoutGuide.topAnchor),
+            topGlass.leadingAnchor.constraint(equalTo: topBars.leadingAnchor), topGlass.trailingAnchor.constraint(equalTo: topBars.trailingAnchor),
+            topGlass.topAnchor.constraint(equalTo: topBars.topAnchor), topGlass.bottomAnchor.constraint(equalTo: topBars.bottomAnchor),
+            topTint.leadingAnchor.constraint(equalTo: topBars.leadingAnchor), topTint.trailingAnchor.constraint(equalTo: topBars.trailingAnchor),
+            topTint.topAnchor.constraint(equalTo: topBars.topAnchor), topTint.bottomAnchor.constraint(equalTo: topBars.bottomAnchor),
+        ])
+        editorArea.topBars = topBars
+        editorArea.scrollViews = [treeScroll, textScroll]
+        let stack = NSStackView(views: [main, status])
         stack.orientation = .vertical
         stack.spacing = 0
         stack.distribution = .fill
         for v in [replaceBar, errorBox, main, status, sep, statusRow] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
         }
-        for v in [replaceBar, errorBox, main, status] as [NSView] {
+        for v in [main, status] as [NSView] {
             v.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
+        for v in [replaceBar, errorBox] as [NSView] {
+            v.widthAnchor.constraint(equalTo: topBars.widthAnchor).isActive = true
         }
         sep.widthAnchor.constraint(equalTo: status.widthAnchor).isActive = true
         statusRow.widthAnchor.constraint(equalTo: status.widthAnchor).isActive = true
@@ -263,6 +332,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         split.setHoldingPriority(.defaultLow - 10, forSubviewAt: 1)
         split.autosaveName = "BraceBoxSidebar"
         sidebar.onCompare = { [weak self] url in self?.compare(with: url) }
+        sidebar.onRootChange = { [weak self] in self?.rememberFolder() }
         w.contentView = content
         applySidebarVisibility()
         updateSidebarRoot()
@@ -297,7 +367,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     // MARK: Toolbar
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.fileSidebar, .viewMode, .fold, .compare, .flexibleSpace, .search]
+        [.fileSidebar, .fold, .compare, .flexibleSpace, .search]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -321,7 +391,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
                                        trackingMode: .momentary, target: self, action: #selector(foldSegment(_:)))
             c.setToolTip("Collapse All (⌥⌘←)", forSegment: 0)
             c.setToolTip("Expand All (⌥⌘→)", forSegment: 1)
-            c.isEnabled = doc.mode == .tree
+            c.isEnabled = folding.regions.count > 0
             foldControl = c
             let item = NSToolbarItem(itemIdentifier: id)
             item.view = c
@@ -388,12 +458,10 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         treeScroll.isHidden = text
         textScroll.isHidden = !text
         modeControl?.selectedSegment = text ? 1 : 0
-        modeControl?.setEnabled(!doc.isPlainText, forSegment: 0)
-        modeControl?.setToolTip(doc.isPlainText ? "Plain text has no tree (View › Plain Text switches to JSON)" : "Tree (⌘1)", forSegment: 0)
-        foldControl?.isEnabled = !text
+        folding.kind = FoldScanner.kind(syntax: doc.syntax, json: !doc.isPlainText)
+        foldControl?.isEnabled = folding.regions.count > 0
         compareItem?.isEnabled = !doc.isPlainText
-        searchField?.placeholderString = doc.isPlainText ? (Finder.useRegex ? "Search (regex)" : "Search")
-            : (Finder.useRegex ? "Search (regex)" : "Search keys and values")
+        searchField?.placeholderString = Finder.useRegex ? "Search (regex)" : "Search"
         if text {
             tree.highlight = nil
             window?.makeFirstResponder(textView)
@@ -413,8 +481,11 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     }
 
     private func loadText() {
-        let bytes = doc.currentBytes()
+        let bytes = doc.displayBytes()
+        folding.unfoldAll()
         textView.string = String(decoding: bytes, as: UTF8.self)
+        folding.kind = FoldScanner.kind(syntax: doc.syntax, json: !doc.isPlainText)
+        folding.rescan(now: textView.string.utf16.count < 4_000_000)
         textUndo.removeAllActions()
         textChanged = false
         textLoaded = true
@@ -430,7 +501,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     @discardableResult
     func setMode(_ m: ViewMode) -> Bool {
         guard m != doc.mode else { return true }
-        if m == .tree && doc.isPlainText { NSSound.beep(); return false }
+        if m == .tree { NSSound.beep(); return false }   // one editor: text with folding
         if m == .text {
             let size = doc.currentBytes().count
             if !textLoaded && size > 50_000_000 {
@@ -466,7 +537,12 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         return true
     }
 
-    @objc func showTree(_ sender: Any?) { setMode(.tree) }
+    /// The file was read again (Revert to Saved): show the new text.
+    func documentReloaded() {
+        doc.mode = .text
+        textLoaded = false
+        showMode()
+    }
 
     // MARK: Wrap lines, go to line
 
@@ -534,6 +610,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             let lineEnd = li + 1 < count ? textRuler.lineStart(li + 1) - 1 : len
             let loc = min(start + column - 1, max(start, lineEnd))
             let r = NSRange(location: loc, length: 0)
+            folding.reveal(NSRange(location: start, length: max(0, lineEnd - start)))
             window?.makeFirstResponder(textView)
             textView.setSelectedRange(r)
             textView.scrollRangeToVisible(r)
@@ -562,8 +639,57 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         return true
     }
 
+    /// Minified JSON pasted into a new document (empty, or with all of it selected) comes out
+    /// pretty-printed with 2 spaces, which is then how it saves.
+    func prettyPaste(_ text: String) -> String? {
+        guard doc.isNeutral else { return nil }
+        let ns = textView.string as NSString
+        let sel = textView.selectedRange()
+        let before = ns.substring(to: sel.location), after = ns.substring(from: NSMaxRange(sel))
+        guard before.allSatisfy(\.isWhitespace), after.allSatisfy(\.isWhitespace) else { return nil }
+        let store = ByteStore(Array(text.utf8))
+        let style = Style.detect(store.ptr, from: 0, to: store.count)
+        guard style.indent == 0 else { return nil }
+        let m = JSONModel(store: store)
+        guard let root = try? m.parse(start: 0, end: store.count), m.isContainer(root), m.count[root] > 0 else { return nil }
+        var pretty = style
+        pretty.indent = 2
+        pretty.trailingNewline = true
+        return String(decoding: m.serialize(root, style: pretty, trailingNewline: true), as: UTF8.self)
+    }
+
+    /// A neutral (new, unsaved) document takes the language its text shows.
+    private func followLanguage() {
+        let ns = textView.string as NSString
+        let (json, syntax) = JSONDocument.language(of: ns.substring(to: min(ns.length, 4096)))
+        guard json == doc.isPlainText || syntax != doc.syntax else { return }
+        applyLanguage(json: json, syntax: syntax)
+    }
+
+    private func applyLanguage(json: Bool, syntax: Syntax?) {
+        doc.setLanguage(json: json, syntax: syntax, text: textView.string)
+        validateWork?.cancel()
+        textValid = nil
+        liveError = nil
+        colored = IndexSet()
+        updateHighlighting(now: true)
+        showMode()
+    }
+
+    /// A neutral document saved as `name.ext`: the extension picks the language, as when opening.
+    func languageFromName(_ url: URL) {
+        let ns = textView.string as NSString
+        let store = ByteStore(Array(ns.substring(to: min(ns.length, 4096)).utf8))
+        let syntax = Syntax.detect(url: url, store)
+        let json = syntax == nil && !JSONDocument.looksLikePlainText(url: url, store)
+        guard json == doc.isPlainText || syntax != doc.syntax else { return }
+        applyLanguage(json: json, syntax: syntax)
+        if json { scheduleValidation() }
+    }
+
     /// View › Plain Text: stop (or start) treating the text as JSON.
     @objc func togglePlainText(_ sender: Any?) {
+        doc.settleLanguage()
         if doc.isPlainText {
             do {
                 try doc.adoptText(textView.string)
@@ -593,22 +719,70 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
 
     func modelEdited(select item: Int32) {
         textLoaded = false
+        if doc.mode == .text { loadText() }   // the editor shows the model's new text
         tree.model = doc.model
         tree.model.isAttached(item) ? tree.reload(selecting: item) : tree.reload()
         if !(searchField?.stringValue.isEmpty ?? true) { runSearch(jump: false) }
         updateStatus()
     }
 
-    @objc func collapseAll(_ sender: Any?) { if doc.mode == .tree { tree.foldAll(true) } }
-    @objc func expandAll(_ sender: Any?) { if doc.mode == .tree { tree.foldAll(false) } }
+    @objc func collapseAll(_ sender: Any?) { folding.foldAll(); textRuler.needsDisplay = true }
+    @objc func expandAll(_ sender: Any?) { folding.unfoldAll(); textRuler.needsDisplay = true }
+
+    /// View › Fold: the block on the cursor's line, or else the innermost one around the cursor.
+    @objc func foldHere(_ sender: Any?) {
+        folding.ensureRegions()
+        let loc = textView.selectedRange().location
+        let s = textView.string as NSString
+        let line = s.lineRange(for: NSRange(location: min(loc, s.length), length: 0))
+        let lineEnd = max(line.location, NSMaxRange(line) - 1)
+        var k = folding.region(onLine: line.location, lineEnd)
+        if let x = k, folding.isFolded(folding.range(ofRegion: x)) { k = nil }
+        if k == nil { k = folding.innermostRegion(containing: loc) }
+        guard let k else { NSSound.beep(); return }
+        // Folding an already folded block's parent: walk out to the first unfolded one.
+        var r = folding.range(ofRegion: k)
+        var j = k
+        while folding.isFolded(r), let p = (0..<j).last(where: { folding.regions.start[$0] <= r.location && folding.regions.end[$0] >= NSMaxRange(r) }) {
+            j = p; r = folding.range(ofRegion: p)
+        }
+        folding.fold(r)
+        textView.setSelectedRange(NSRange(location: r.location, length: 0))
+        textView.scrollRangeToVisible(textView.selectedRange())
+    }
+
+    /// Folds the block that starts on a line (1-based; for tests and snapshots).
+    func foldLine(_ n: Int) {
+        folding.ensureRegions()
+        guard let count = textRuler.lineCount, n >= 1, n <= count else { return }
+        let st = textRuler.lineStart(n - 1)
+        let end = n < count ? textRuler.lineStart(n) - 1 : (textView.string as NSString).length
+        if let k = folding.region(onLine: st, end) { folding.fold(folding.range(ofRegion: k)) }
+    }
+
+    /// View › Unfold: the folds on the cursor's line (or around the cursor).
+    @objc func unfoldHere(_ sender: Any?) {
+        let loc = textView.selectedRange().location
+        let s = textView.string as NSString
+        let line = s.lineRange(for: NSRange(location: min(loc, s.length), length: 0))
+        let onLine = folding.hidden.filter { $0.location >= line.location && $0.location <= NSMaxRange(line) }
+        if onLine.isEmpty {
+            guard let h = folding.hiddenRange(at: loc) else { NSSound.beep(); return }
+            folding.unfold(h)
+        } else {
+            onLine.forEach { folding.unfold($0) }
+        }
+    }
 
     @objc func setIndentation(_ sender: NSMenuItem) {
         guard !doc.isPlainText else { NSSound.beep(); return }
+        doc.settleLanguage()   // picking a format settles it as JSON, in that format
         var s = doc.style
         s.indent = sender.tag
-        if doc.mode == .tree {
-            guard doc.model.isValid else { return }
-            doc.applyStyle(s)
+        if s.indent == 0 {
+            // Minify: the editor keeps showing it indented; saving writes it minified.
+            setSaveStyle(s, display: doc.displayStyle, name: sender.title)
+            doc.updateChangeCount(.changeDone)
             return
         }
         let text = textView.string
@@ -627,9 +801,19 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             textView.didChangeText()
             textUndo.setActionName(sender.title)
         }
-        doc.style = s
+        setSaveStyle(s, display: s, name: sender.title)
         textView.setSelectedRange(NSRange(location: 0, length: 0))
         textScroll.scrollToTopLeft()
+    }
+
+    /// Changes how the file saves (and how the editor's text is indented), undoable with the text.
+    private func setSaveStyle(_ s: Style, display: Style, name: String) {
+        let oldStyle = doc.style, oldDisplay = doc.displayStyle
+        doc.style = s
+        doc.setDisplayStyle(display)
+        textUndo.registerUndo(withTarget: self) { $0.setSaveStyle(oldStyle, display: oldDisplay, name: name) }
+        textUndo.setActionName(name)
+        updateStatus()
     }
 
     // MARK: Text mode
@@ -638,10 +822,14 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
 
     func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions,
                      range editedRange: NSRange, changeInLength delta: Int) {
-        if editedMask.contains(.editedCharacters) { textRuler?.invalidate(from: editedRange.location) }
+        if editedMask.contains(.editedCharacters) {
+            textRuler?.invalidate(from: editedRange.location)
+            folding.textEdited(editedRange, delta: delta)
+        }
     }
 
     func textDidChange(_ notification: Notification) {
+        if doc.isNeutral { followLanguage() }
         textChanged = true
         doc.updateChangeCount(.changeDone)
         scheduleValidation()
@@ -658,8 +846,9 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
 
     private var highlightWork: DispatchWorkItem?
 
-    /// Re-colors the text: shell scripts as a whole, shortly after typing stops (at once when asked);
-    /// JSON by its visible lines; other plain text not at all.
+    /// Re-colors the text: code (shell, diffs, JS, HTML, CSS, XML, YAML, playlists, subtitles) as a
+    /// whole, shortly after typing stops (at once when asked); JSON by its visible lines; other plain
+    /// text not at all.
     func updateHighlighting(now: Bool = false) {
         highlightWork?.cancel()
         guard textLoaded, document != nil else { return }
@@ -672,13 +861,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             highlightVisibleJSON()
             return
         }
-        func run() {
-            switch syntax {
-            case .shell: ShellHighlighter.apply(to: textView, theme: RowRenderer.shared.theme)
-            case .diff: DiffFileHighlighter.apply(to: textView, theme: RowRenderer.shared.theme)
-            }
-        }
-        if now { run(); return }
+        if now { highlight(syntax); return }
         let w = DispatchWorkItem { [weak self] in self?.updateHighlightingNow() }
         highlightWork = w
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: w)
@@ -686,9 +869,15 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
 
     private func updateHighlightingNow() {
         guard textLoaded, document != nil, let syntax = doc.syntax else { return }
+        highlight(syntax)
+    }
+
+    private func highlight(_ syntax: Syntax) {
+        let t = RowRenderer.shared.theme
         switch syntax {
-        case .shell: ShellHighlighter.apply(to: textView, theme: RowRenderer.shared.theme)
-        case .diff: DiffFileHighlighter.apply(to: textView, theme: RowRenderer.shared.theme)
+        case .shell: ShellHighlighter.apply(to: textView, theme: t)
+        case .diff: DiffFileHighlighter.apply(to: textView, theme: t)
+        default: CodeHighlighter.apply(to: textView, theme: t, syntax: syntax)
         }
     }
 
@@ -710,8 +899,21 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         // Monospaced: a column is about one advance wide (wide characters only shift it a little,
         // and the margin of a screen either side covers that).
         let adv = max(1, ("0" as NSString).size(withAttributes: [.font: textView.font ?? RowRenderer.shared.font]).width)
+        let folding = self.folding
         lm.enumerateLineFragments(forGlyphRange: g) { frag, _, _, fg, _ in
             var r = fg
+            let full = lm.characterRange(forGlyphRange: fg, actualGlyphRange: nil)
+            let folds = folding.hidden(in: full)
+            if !folds.isEmpty {
+                // A folded line: its visible text is before the ⋯ and after the fold.
+                var pos = full.location
+                for f in folds {
+                    if f.location > pos { todo.insert(integersIn: pos..<f.location) }
+                    pos = max(pos, NSMaxRange(f))
+                }
+                if NSMaxRange(full) > pos { todo.insert(integersIn: pos..<NSMaxRange(full)) }
+                return
+            }
             if fg.length > 2_000 {   // a long unwrapped line: just the part on screen, plus a screen either side
                 let a = Int(max(0, (rect.minX - rect.width - frag.minX) / adv))
                 let b = Int(max(0, (rect.maxX + rect.width - frag.minX) / adv)) + 1
@@ -737,12 +939,14 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     }
 
     private func validateText() {
+        guard let d = document as? JSONDocument else { return }   // closed meanwhile
         let store = ByteStore(Array(textView.string.utf8))
         let m = JSONModel(store: store)
         do {
             _ = try m.parse(start: 0, end: store.count)
             textValid = true
             liveError = nil
+            if d.isNeutral { d.restyle(store) }   // a new document saves the way it's being typed
         } catch let e as JSONParseError {
             let lc = m.lineColumn(e.offset, from: 0)
             textValid = false
@@ -763,6 +967,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     private func updateErrorBar() {
         let err = currentError
         errorBox.isHidden = err == nil
+        editorArea.needsLayout = true
         if let err { errorLabel.stringValue = "Not valid JSON · line \(err.line.formatted()), column \(err.column): \(err.message)" }
     }
 
@@ -772,6 +977,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         let len = textView.textStorage?.length ?? 0
         let loc = min(len, start + err.column - 1)
         let range = NSRange(location: loc, length: loc < len ? 1 : 0)
+        folding.reveal(range)
         window?.makeFirstResponder(textView)
         textView.setSelectedRange(range)
         textView.scrollRangeToVisible(range)
@@ -887,6 +1093,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         } else {
             guard matchIndex >= 0 && matchIndex < textMatches.count else { return }
             let r = textMatches[matchIndex]
+            folding.reveal(r)
             textView.setSelectedRange(r)
             textView.scrollRangeToVisible(r)
             textView.showFindIndicator(for: r)
@@ -973,6 +1180,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         regexToggle.state = Finder.useRegex ? .on : .off
         caseToggle.state = Finder.matchCase ? .on : .off
         replaceBar.isHidden = false
+        editorArea.needsLayout = true
         if searchField?.stringValue.isEmpty ?? true {
             showFind(nil)
         } else {
@@ -982,6 +1190,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
 
     @objc func hideReplace(_ sender: Any?) {
         replaceBar.isHidden = true
+        editorArea.needsLayout = true
         focusContent()
     }
 
@@ -1098,9 +1307,10 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
                 right = c == 0 ? "No matches" : "\((max(matchIndex, 0) + 1).formatted()) of \(c.formatted())\(doc.mode == .text && c >= 100_000 ? "+" : "")"
             }
         } else if doc.isPlainText {
-            right = doc.syntax?.label ?? "Plain Text"
+            right = doc.syntax?.label ?? (doc.isNeutral ? "" : "Plain Text")
         } else if doc.mode == .text {
-            right = textValid == true ? "Valid JSON" : textValid == false ? "Not valid JSON" : ""
+            right = textValid == true ? "Valid JSON   ·   saves \(doc.style.indent == 0 ? "minified" : "with " + doc.style.label)"
+                : textValid == false ? "Not valid JSON" : ""
         } else if m.isValid {
             let size = ByteCountFormatter.string(fromByteCount: Int64(m.sourceCount), countStyle: .file)
             right = "\(size)   ·   \(m.totalLines.formatted()) lines   ·   saves with \(doc.style.label)"
@@ -1135,7 +1345,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         guard !doc.isPlainText else { NSSound.beep(); return false }
         if doc.mode == .text && textChanged {
             do {
-                try doc.adoptText(textView.string)
+                try doc.adoptText(textView.string, keepStyle: true)
                 textChanged = false
             } catch {
                 updateErrorBar()
@@ -1166,6 +1376,22 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         frost.isHidden = !(clear && t.frosted)
         tint.isHidden = !clear
         tint.color = t.background.withAlphaComponent(t.opacity)
+        statusBG.color = t.canvas
+        sidebar.applyTheme(t)
+        split.color = clear ? t.foreground.withAlphaComponent(0.1) : t.wash(0.14)
+        split.needsDisplay = true
+        editorArea.edge.tint = t.background
+        topGlass.isHidden = !clear
+        topTint.color = t.gutter
+        replaceField.drawsBackground = true
+        replaceField.backgroundColor = clear ? t.foreground.withAlphaComponent(0.06) : t.background
+        replaceField.textColor = t.foreground
+        replaceField.placeholderAttributedString = NSAttributedString(string: "Replace with", attributes: [
+            .foregroundColor: t.dim, .font: replaceField.font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize)])
+        for b in [regexToggle, caseToggle] {
+            b.attributedTitle = NSAttributedString(string: b.title, attributes: [
+                .foregroundColor: t.foreground, .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)])
+        }
         for sv in [treeScroll, textScroll] {
             sv.drawsBackground = !clear
             sv.backgroundColor = t.canvas
@@ -1184,14 +1410,22 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
 
     func windowDidBecomeKey(_ notification: Notification) {
         tree.needsDisplay = true
+        (textView as? DropTextView)?.focusChanged()
         sidebar.refresh()
         sidebar.current = doc.fileURL
         sidebar.revealCurrent()
+        rememberFolder()
+    }
+
+    /// Remembers the sidebar's folder for the next new document.
+    private func rememberFolder() {
+        if let r = sidebar.root, window?.isKeyWindow == true { Settings.lastFolder = r }
     }
 
     // MARK: Sidebar and tabs
 
-    /// The sidebar shows the folder of this document (or of the tab it was opened from).
+    /// The sidebar shows the folder of this document; a new document shows the folder of the tab it
+    /// was opened from, or else the last folder used.
     func updateSidebarRoot() {
         if let url = doc.fileURL {
             let folder = url.deletingLastPathComponent()
@@ -1202,8 +1436,9 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
                 sidebar.setRoot(folder)
                 sidebar.current = url
             }
+            Settings.lastFolder = sidebar.root   // opening a file counts as using its folder
         } else {
-            sidebar.setRoot(sidebarFolderHint)
+            sidebar.setRoot(sidebarFolderHint ?? Settings.lastFolder)
             sidebar.current = nil
         }
     }
@@ -1259,7 +1494,10 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         window?.addTabbedWindow(nw, ordered: .above)
         nw.makeKeyAndOrderFront(nil)
     }
-    func windowDidResignKey(_ notification: Notification) { tree.needsDisplay = true }
+    func windowDidResignKey(_ notification: Notification) {
+        tree.needsDisplay = true
+        (textView as? DropTextView)?.focusChanged()
+    }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
@@ -1273,14 +1511,10 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             return true
         case #selector(compareWith(_:)):
             return !doc.isPlainText
-        case #selector(showTree(_:)):
-            item.state = doc.mode == .tree ? .on : .off
-            return true
-        case #selector(showText(_:)):
-            item.state = doc.mode == .text ? .on : .off
-            return true
-        case #selector(collapseAll(_:)), #selector(expandAll(_:)):
-            return doc.mode == .tree && doc.model.isValid
+        case #selector(collapseAll(_:)), #selector(foldHere(_:)):
+            return folding.regions.count > 0
+        case #selector(expandAll(_:)), #selector(unfoldHere(_:)):
+            return !folding.folded.isEmpty
         case #selector(setIndentation(_:)):
             item.state = doc.style.indent == item.tag ? .on : .off
             if doc.isPlainText { return false }
@@ -1330,15 +1564,174 @@ extension TextRuler {
 }
 
 /// A plain view filled with a (dynamic) color.
+/// A split view whose thin divider takes the theme's colour.
+final class ThemedSplitView: NSSplitView {
+    var color: NSColor?
+    override var dividerColor: NSColor { color ?? super.dividerColor }
+}
+
 final class TintView: NSView {
     var color: NSColor { didSet { needsDisplay = true } }
     init(color: NSColor) {
         self.color = color
         super.init(frame: .zero)
+        clipsToBounds = true
     }
     required init?(coder: NSCoder) { fatalError() }
     override func draw(_ dirtyRect: NSRect) {
+        // Since macOS 14 views don't clip to their bounds and dirtyRect can reach past them:
+        // fill only our own area (an opaque status bar background once covered the whole editor).
         color.setFill()
-        dirtyRect.fill()
+        bounds.intersection(dirtyRect).fill()
     }
+}
+
+/// The editor (tree and text scroll views) under a transparent toolbar. The scroll views start
+/// at the window's top so the document scrolls under the toolbar; their top inset is the toolbar's
+/// height plus any bars shown below it (replace, error), kept in step on every layout.
+final class EditorArea: NSView {
+    weak var topBars: NSView?
+    var scrollViews: [NSScrollView] = [] {
+        didSet { scrollViews.forEach { $0.automaticallyAdjustsContentInsets = false } }
+    }
+
+    /// The blurred, fading band under the toolbar (and the bars below it).
+    let edge = TopEdgeBlur()
+    /// Room between the toolbar (or bars) and the first line, so it starts clear of the blur.
+    static let margin: CGFloat = 6
+
+    override func layout() {
+        super.layout()
+        updateInsets()
+        let solid = (scrollViews.first?.contentInsets.top).map { $0 - Self.margin } ?? safeAreaInsets.top
+        let h = solid + TopEdgeBlur.fade
+        edge.frame = NSRect(x: 0, y: isFlipped ? 0 : bounds.height - h, width: bounds.width, height: h)
+        edge.solidHeight = solid
+    }
+
+    func updateInsets() {
+        var top = safeAreaInsets.top + Self.margin
+        if let b = topBars, !b.isHidden, b.subviews.contains(where: { !$0.isHidden }) {
+            b.layoutSubtreeIfNeeded()
+            top += b.fittingSize.height
+        }
+        for s in scrollViews where abs(s.contentInsets.top - top) > 0.5 {
+            let clip = s.contentView
+            let atTop = clip.bounds.minY <= -s.contentInsets.top + 0.5
+            s.contentInsets = NSEdgeInsets(top: top, left: 0, bottom: 0, right: 0)
+            s.scrollerInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
+            if atTop {   // keep the first line just below the bars
+                clip.scroll(to: NSPoint(x: clip.bounds.minX, y: -s.contentView.contentInsets.top))
+                s.reflectScrolledClipView(clip)
+            }
+        }
+    }
+}
+
+/// A blur for the top edge, built the way AppKit builds its own scroll edge effects: a backdrop
+/// layer with a Gaussian blur, faded by a gradient mask. It's at full strength high in the toolbar
+/// and eases out (smoothstep) just above the toolbar's bottom edge, so the text below stays sharp
+/// and there's no line where the blur stops. A faint wash of the theme's background keeps the
+/// toolbar items readable. Clicks pass through.
+final class TopEdgeBlur: NSView {
+    static let fade: CGFloat = 8
+    /// Where the blur is at full strength and where it's gone, in points from the bars' bottom edge
+    /// (negative is above it, inside the toolbar).
+    static let fullAt: CGFloat = -30, clearAt: CGFloat = -4
+    static let radius: Double = 16
+    private let blurHost = NSView()
+    private var backdrop: CALayer?
+    private let mask = CAGradientLayer()
+    private var fallback: NSVisualEffectView?       // only if the backdrop layer isn't available
+    var tint: NSColor = .clear { didSet { wash.needsDisplay = true } }
+    var solidHeight: CGFloat = 0 { didSet { if solidHeight != oldValue { needsLayout = true; wash.needsDisplay = true } } }
+    private lazy var wash = Wash(owner: self)
+
+    /// The theme colour over the blur: faint, strongest at the top, gone by the bars' edge.
+    private final class Wash: NSView {
+        unowned let owner: TopEdgeBlur
+        init(owner: TopEdgeBlur) { self.owner = owner; super.init(frame: .zero) }
+        required init?(coder: NSCoder) { fatalError() }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func draw(_ dirtyRect: NSRect) {
+            let c = owner.tint
+            guard c.alphaComponent > 0, bounds.height > 0 else { return }
+            let h = bounds.height, a = owner.backdrop == nil ? 0.6 : 0.3
+            func loc(_ fromTop: CGFloat) -> CGFloat { max(0, min(1, 1 - fromTop / h)) }
+            let edge = owner.solidHeight
+            NSGradient(colors: [c.withAlphaComponent(0), c.withAlphaComponent(a * 0.15), c.withAlphaComponent(a * 0.6), c.withAlphaComponent(a)],
+                       atLocations: [0, loc(edge), loc(edge - 14), 1], colorSpace: .sRGB)?
+                .draw(in: bounds, angle: 90)   // 90°: from the bottom (clear) up to the top
+        }
+    }
+
+    /// A CABackdropLayer with a Gaussian blur (what NSScrollPocket uses), or nil.
+    private static func makeBackdrop() -> CALayer? {
+        guard let layerClass = NSClassFromString("CABackdropLayer") as? CALayer.Type,
+              let filterClass = NSClassFromString("CAFilter") as? NSObject.Type else { return nil }
+        let make = NSSelectorFromString("filterWithType:")
+        guard filterClass.responds(to: make),
+              let filter = filterClass.perform(make, with: "gaussianBlur")?.takeUnretainedValue() as? NSObject else { return nil }
+        filter.setValue(radius, forKey: "inputRadius")
+        filter.setValue(true, forKey: "inputNormalizeEdges")
+        let layer = layerClass.init()
+        layer.filters = [filter]
+        layer.setValue(0.5, forKey: "scale")   // blur at half resolution, like the system does
+        return layer
+    }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        blurHost.wantsLayer = true
+        addSubview(blurHost)
+        if let b = Self.makeBackdrop() {
+            b.mask = mask
+            blurHost.layer?.addSublayer(b)
+            backdrop = b
+        } else {
+            let v = NSVisualEffectView()
+            v.blendingMode = .withinWindow
+            v.material = .headerView
+            v.state = .active
+            blurHost.addSubview(v)
+            fallback = v
+        }
+        addSubview(wash)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func layout() {
+        super.layout()
+        blurHost.frame = bounds
+        wash.frame = bounds
+        fallback?.frame = blurHost.bounds
+        guard let backdrop else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        backdrop.frame = blurHost.bounds
+        mask.frame = backdrop.bounds
+        let h = max(bounds.height, 1)
+        // Layer y runs up from the bottom (the view isn't flipped): location 1 is the top edge.
+        func location(_ fromTop: CGFloat) -> Double { Double(max(0, min(1, 1 - fromTop / h))) }
+        let full = max(0, solidHeight + Self.fullAt), clear = max(full + 1, solidHeight + Self.clearAt)
+        var colors: [CGColor] = [NSColor.clear.cgColor, NSColor.clear.cgColor]
+        var locations: [NSNumber] = [0, NSNumber(value: location(clear))]
+        for i in 1...8 {   // smoothstep from clear up to full strength
+            let t = CGFloat(i) / 8, eased = t * t * (3 - 2 * t)
+            colors.append(NSColor.black.withAlphaComponent(eased).cgColor)
+            locations.append(NSNumber(value: location(clear - (clear - full) * t)))
+        }
+        colors.append(NSColor.black.cgColor)
+        locations.append(1)
+        mask.colors = colors
+        mask.locations = locations
+        mask.startPoint = CGPoint(x: 0.5, y: 0)
+        mask.endPoint = CGPoint(x: 0.5, y: 1)
+        CATransaction.commit()
+    }
+
+    /// For tests: whether the real backdrop blur is in use.
+    var usesBackdropBlur: Bool { backdrop != nil }
 }

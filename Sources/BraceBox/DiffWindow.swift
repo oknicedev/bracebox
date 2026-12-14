@@ -393,7 +393,7 @@ final class DiffSideView: NSView {
 
     override func draw(_ dirty: NSRect) {
         RowRenderer.shared.theme.background.setFill()
-        dirty.fill()
+        bounds.intersection(dirty).fill()
         guard let ctl, let ctx = NSGraphicsContext.current?.cgContext else { return }
         let res = ctl.result, lh = R.lineHeight, pad: CGFloat = 8
         let a = max(0, Int(floor(dirty.minY / lh))), b = min(ctl.vis.count, Int(ceil(dirty.maxY / lh)))
@@ -483,9 +483,9 @@ final class DiffRuler: NSRulerView {
 
     override func draw(_ dirtyRect: NSRect) {
         RowRenderer.shared.theme.background.setFill()
-        dirtyRect.fill()
+        bounds.intersection(dirtyRect).fill()
         RowRenderer.shared.theme.gutter.setFill()
-        dirtyRect.fill(using: .sourceOver)
+        bounds.intersection(dirtyRect).fill(using: .sourceOver)
         drawHashMarksAndLabels(in: dirtyRect)
     }
 

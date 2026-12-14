@@ -60,6 +60,10 @@ enum Snapshot {
         w.setFrame(NSRect(x: 0, y: 0, width: 1000, height: 640), display: false)
         w.contentView?.layoutSubtreeIfNeeded()
         wc.tree.resize()
+        if args.contains("--fold") || args.contains("--foldline") {   // line numbers of big files are counted in the background
+            let deadline = Date().addingTimeInterval(20)
+            while wc.textRuler.lineCount == nil && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        }
         if args.contains("--fold") { wc.collapseAll(nil) }
         if args.contains("--select") { wc.tree.selectRow(Int(value("--select") ?? "3") ?? 3) }
         if args.contains("--edit") {
@@ -69,6 +73,9 @@ enum Snapshot {
             wc.tree.beginInline(n, key: false)
         }
         if args.contains("--text") { wc.setMode(.text) }
+        for spec in args.indices.filter({ args[$0] == "--foldline" && $0 + 1 < args.count }).map({ args[$0 + 1] }) {
+            if let n = Int(spec) { wc.foldLine(n) }
+        }
         if let n = value("--indent").flatMap(Int.init) {
             let item = NSMenuItem()
             item.tag = n
@@ -79,6 +86,13 @@ enum Snapshot {
         if let q = value("--search") { wc.searchFor(q) }
         if let r = value("--replace") { wc.showReplace(nil); wc.replaceField.stringValue = r }
         w.contentView?.layoutSubtreeIfNeeded()
+        if let dy = value("--scroll").flatMap(Double.init) {
+            let sv = wc.textScroll.isHidden ? (wc.tree.enclosingScrollView ?? wc.textScroll) : wc.textScroll
+            let clip = sv.contentView
+            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: clip.bounds.minY + dy))
+            sv.reflectScrolledClipView(clip)
+            wc.tree.resize()
+        }
         return save(w, to: out)
     }
 
@@ -115,6 +129,19 @@ enum Snapshot {
             }
         }
         paint(view)
+        // Views that float over the scroll views (replace bar, error banner) go on top again.
+        func overlays(_ v: NSView) {
+            if v.isHidden { return }
+            if v.identifier?.rawValue == "overlay", v.bounds.height > 0, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                v.cacheDisplay(in: v.bounds, to: r)
+                let image = NSImage(size: v.bounds.size)
+                image.addRepresentation(r)
+                image.draw(in: view.convert(v.bounds, from: v))
+                return
+            }
+            v.subviews.forEach(overlays)
+        }
+        overlays(view)
         NSGraphicsContext.restoreGraphicsState()
         guard let png = rep.representation(using: .png, properties: [:]) else { return 1 }
         do { try png.write(to: out) } catch { print(error); return 1 }

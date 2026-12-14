@@ -18,11 +18,48 @@ final class JSONDocument: NSDocument {
     /// Highlighting for plain text (shell scripts), if the file is one.
     private(set) var syntax: Syntax?
     private(set) var loadSeconds: Double = 0
+    /// A new document that hasn't settled on a language: it starts empty, as plain text, and
+    /// follows what's typed or pasted (JSON, a script, SVG…) until it's saved or one is picked.
+    private(set) var isNeutral = false
 
     override init() {
         super.init()
-        load(ByteStore(Array("{}\n".utf8)), started: CFAbsoluteTimeGetCurrent())
+        load(ByteStore([]), started: CFAbsoluteTimeGetCurrent(), plainText: true)
+        isNeutral = true
     }
+
+    /// What a neutral document's text looks like: JSON when it starts with `{` or `[`, a format
+    /// recognisable from its start (a `#!` line, `<svg`, `WEBVTT`, a diff…), otherwise plain text.
+    static func language(of head: String) -> (json: Bool, syntax: Syntax?) {
+        let store = ByteStore(Array(head.utf8))
+        if head.allSatisfy(\.isWhitespace) { return (false, nil) }
+        if !looksLikePlainText(url: nil, store) { return (true, nil) }
+        return (false, Syntax.detect(url: nil, store))
+    }
+
+    /// Switches a neutral document's language (the text stays as typed; JSON saves as typed too).
+    func setLanguage(json: Bool, syntax: Syntax?, text: String) {
+        isPlainText = !json
+        self.syntax = syntax
+        parseError = nil
+        mode = .text
+        if json {
+            let store = ByteStore(Array(text.utf8))
+            style = Style.detect(store.ptr, from: 0, to: store.count)
+            originalStyle = style
+            displayStyle = style
+        }
+    }
+
+    /// A neutral JSON document takes the indentation of its text so far.
+    func restyle(_ store: ByteStore) {
+        style = Style.detect(store.ptr, from: 0, to: store.count)
+        originalStyle = style
+        displayStyle = style
+    }
+
+    /// The language is settled (saved under a name, or picked in the View menu).
+    func settleLanguage() { isNeutral = false }
 
     override class var autosavesInPlace: Bool { false }
     override class func canConcurrentlyReadDocuments(ofType typeName: String) -> Bool { true }
@@ -36,7 +73,14 @@ final class JSONDocument: NSDocument {
     var controller: DocWindowController? { windowControllers.first as? DocWindowController }
 
     override var fileURL: URL? {
-        didSet { if fileURL != oldValue { controller?.updateSidebarRoot() } }
+        didSet {
+            guard fileURL != oldValue else { return }
+            controller?.updateSidebarRoot()
+            if isNeutral, let url = fileURL {   // saved under a name: that decides the language
+                isNeutral = false
+                controller?.languageFromName(url)
+            }
+        }
     }
 
     // MARK: Reading
@@ -49,13 +93,19 @@ final class JSONDocument: NSDocument {
         syntax = shell
     }
 
+    /// The name a neutral document's Save panel suggests: by its language, `.txt` for plain text.
+    var suggestedExtension: String {
+        if !isPlainText { return "json" }
+        return syntax?.fileExtension ?? "txt"
+    }
+
     /// Extensions of text formats that aren't JSON: always opened as plain text.
-    static let plainTextExtensions: Set<String> = [
+    static let plainTextExtensions: Set<String> = Set<String>([
         "txt", "text", "md", "markdown", "log", "out", "csv", "tsv", "yaml", "yml", "xml", "html", "htm",
         "ini", "conf", "cfg", "toml", "env", "properties", "sh", "zsh", "bash", "py", "rb", "js", "mjs",
         "ts", "swift", "c", "h", "cpp", "m", "java", "kt", "go", "rs", "css", "scss", "sql", "graphql", "gql",
         "srt", "vtt", "diff", "patch",
-    ]
+    ]).union(Syntax.allExtensions)
 
     /// Text extensions → plain text; JSON extensions → JSON; anything else is JSON only if it
     /// starts like JSON (an object or array), so JSON files without an extension still work.
@@ -78,6 +128,7 @@ final class JSONDocument: NSDocument {
         let s = store.count >= 3 && store.ptr[0] == 0xEF && store.ptr[1] == 0xBB && store.ptr[2] == 0xBF ? 3 : 0
         contentStart = s
         isPlainText = plainText
+        isNeutral = false
         syntax = nil
         if plainText {
             parseError = nil
@@ -91,7 +142,7 @@ final class JSONDocument: NSDocument {
             m.root = try m.parse(start: s, end: store.count)
             m.rebuildRows()
             parseError = nil
-            mode = .tree
+            mode = .text
         } catch let e as JSONParseError {
             parseError = e
             (errorLine, errorColumn) = m.lineColumn(e.offset, from: s)
@@ -112,8 +163,41 @@ final class JSONDocument: NSDocument {
         mode = .text
     }
 
+    /// How the editor shows the text: minified JSON is pretty-printed with 2 spaces; anything
+    /// else is shown as it is. Saving writes `style` (the file's own, or one picked in Format).
+    private(set) var displayStyle = Style()
+
+    func setDisplayStyle(_ s: Style) { displayStyle = s }
+
+    /// The text for the editor.
+    func displayBytes() -> [UInt8] {
+        if !isPlainText, model.isValid, style.indent == 0 {
+            var s = style
+            s.indent = 2
+            s.trailingNewline = true
+            displayStyle = s
+            return model.serialize(model.root, style: s, trailingNewline: true)
+        }
+        displayStyle = style
+        return currentBytes()
+    }
+
+    /// The editor's text as saved: re-indented to `style` when that differs from how it's shown
+    /// (and the text is valid JSON), otherwise as typed.
+    func savedText(_ text: String) -> Data {
+        if !isPlainText, style != displayStyle {
+            let store = ByteStore(Array(text.utf8))
+            let m = JSONModel(store: store)
+            if let root = try? m.parse(start: 0, end: store.count) {
+                return Data(m.serialize(root, style: style, trailingNewline: style.trailingNewline))
+            }
+        }
+        return Data(text.utf8)
+    }
+
     /// Adopts text typed in Text mode. Throws (with the error located) if it isn't valid JSON.
-    func adoptText(_ text: String) throws {
+    /// `keepStyle` keeps saving in the current style (the text is just the editor's view of it).
+    func adoptText(_ text: String, keepStyle: Bool = false) throws {
         isPlainText = false
         syntax = nil
         let store = ByteStore(Array(text.utf8))
@@ -128,8 +212,10 @@ final class JSONDocument: NSDocument {
         m.rebuildRows()
         parseError = nil
         contentStart = 0
-        style = Style.detect(store.ptr, from: 0, to: store.count)
-        originalStyle = style
+        if !keepStyle {
+            style = Style.detect(store.ptr, from: 0, to: store.count)
+            originalStyle = style
+        }
         model = m
         edited = false
         undoManager?.removeAllActions()
@@ -146,16 +232,25 @@ final class JSONDocument: NSDocument {
     // MARK: Writing
 
     override func data(ofType typeName: String) throws -> Data {
-        if mode == .text, let text = controller?.textModeString { return Data(text.utf8) }
+        if mode == .text, let text = controller?.textModeString { return savedText(text) }
         if model.isValid && (edited || style != originalStyle) {
             return Data(model.serialize(model.root, style: style, trailingNewline: style.trailingNewline))
         }
         return Data(bytes: model.store.ptr, count: model.sourceCount)
     }
 
+    override func revert(toContentsOf url: URL, ofType typeName: String) throws {
+        try super.revert(toContentsOf: url, ofType: typeName)
+        controller?.documentReloaded()
+    }
+
     override func prepareSavePanel(_ savePanel: NSSavePanel) -> Bool {
         savePanel.allowsOtherFileTypes = true
         savePanel.isExtensionHidden = false
+        if isNeutral {
+            savePanel.allowedContentTypes = []   // any name; suggest one that fits the text
+            savePanel.nameFieldStringValue = (displayName as NSString).deletingPathExtension + "." + suggestedExtension
+        }
         return true
     }
 

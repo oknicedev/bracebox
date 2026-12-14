@@ -87,7 +87,7 @@ final class TreeView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
 
     override func draw(_ dirty: NSRect) {
         R.theme.canvas.setFill()
-        dirty.fill()
+        bounds.intersection(dirty).fill()
         guard let m = model, m.root >= 0, let ctx = NSGraphicsContext.current?.cgContext else { return }
         let a = max(0, Int(floor(dirty.minY / lh))), b = min(m.rowItem.count, Int(ceil(dirty.maxY / lh)))
         guard a < b else { return }
@@ -96,9 +96,7 @@ final class TreeView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
         for row in a..<b {
             let y = CGFloat(row) * lh
             if row == selRow {
-                let t = R.theme
-                (focused ? NSColor.selectedContentBackgroundColor.withAlphaComponent(0.22)
-                         : t == .system ? NSColor.unemphasizedSelectedContentBackgroundColor : (t.isTranslucent ? t.foreground.withAlphaComponent(0.1) : t.wash(0.09))).setFill()
+                R.theme.currentLineColor(focused: focused).setFill()
                 NSRect(x: dirty.minX, y: y, width: dirty.width, height: lh).fill()
             }
             let item = m.rowItem[row]
@@ -565,9 +563,9 @@ final class Gutter: NSRulerView {
 
     override func draw(_ dirtyRect: NSRect) {
         RowRenderer.shared.theme.canvas.setFill()
-        dirtyRect.fill()
+        bounds.intersection(dirtyRect).fill()
         RowRenderer.shared.theme.gutter.setFill()
-        dirtyRect.fill(using: .sourceOver)
+        bounds.intersection(dirtyRect).fill(using: .sourceOver)
         drawHashMarksAndLabels(in: dirtyRect)
     }
 
