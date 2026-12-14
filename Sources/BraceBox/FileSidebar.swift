@@ -95,6 +95,61 @@ final class FileSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
     }
     var onCompare: ((URL) -> Void)?
     private(set) var root: URL?
+
+    /// How the list looks: its folder, what's expanded and where it's scrolled to.
+    struct ViewState {
+        let root: URL
+        let expanded: Set<URL>
+        let origin: NSPoint
+    }
+
+    var viewState: ViewState? {
+        root.map { ViewState(root: $0, expanded: expandedURLs(), origin: scroll.contentView.bounds.origin) }
+    }
+
+    /// A file the sidebar just opened, with how the sidebar looked when it was clicked: the window
+    /// (or tab) that shows the file takes on the same view, so the list doesn't move.
+    static var handoff: (url: URL, state: ViewState)?
+
+    /// The handoff for `url`, if the sidebar just opened it.
+    static func handoff(for url: URL?) -> ViewState? {
+        guard let url, let h = handoff, samePath(h.url, url) else { return nil }
+        return h.state
+    }
+
+    /// Whether two file URLs name the same file (`/var/…` and `/private/var/…` do).
+    static func samePath(_ a: URL, _ b: URL) -> Bool {
+        a.standardizedFileURL.resolvingSymlinksInPath().path == b.standardizedFileURL.resolvingSymlinksInPath().path
+    }
+
+    /// Whether `file` is inside `folder` (symlinks resolved).
+    static func contains(_ folder: URL, _ file: URL) -> Bool {
+        let f = folder.standardizedFileURL.resolvingSymlinksInPath().path
+        return file.standardizedFileURL.resolvingSymlinksInPath().path.hasPrefix(f == "/" ? "/" : f + "/")
+    }
+
+    /// While set, selecting the current file doesn't scroll the list.
+    private var holdScroll = false
+
+    /// Shows `state` with `file` selected, without scrolling to it.
+    func adopt(_ state: ViewState, current file: URL) {
+        holdScroll = true
+        defer { holdScroll = false }
+        if state.root.standardizedFileURL != root { setRoot(state.root) }
+        expand(top, state.expanded)
+        current = file
+        revealCurrent()
+        restore(state.origin)
+        // Again once the window has laid out the list (a new window has no size yet).
+        DispatchQueue.main.async { [weak self] in self?.restore(state.origin) }
+    }
+
+    private func restore(_ origin: NSPoint) {
+        let clip = scroll.contentView
+        outline.tile()   // size the list for its rows first (a new window hasn't yet)
+        clip.scroll(to: clip.constrainBoundsRect(NSRect(origin: origin, size: clip.bounds.size)).origin)
+        scroll.reflectScrolledClipView(clip)
+    }
     /// Called after the folder shown changes.
     var onRootChange: (() -> Void)?
 
@@ -238,7 +293,7 @@ final class FileSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
         guard root != nil, renaming == nil else { return }   // don't pull the cell out from under an edit
         let expanded = expandedURLs()
         let selected = (outline.item(atRow: outline.selectedRow) as? FileNode)?.url
-        let visibleTop = outline.rows(in: outline.visibleRect).location
+        let origin = scroll.contentView.bounds.origin
         top = FileNode(url: top.url, isDir: true, keep: current)
         _ = top.loadChildren()
         outline.reloadData()
@@ -247,7 +302,7 @@ final class FileSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
         if let selected, let n = node(for: selected) {
             outline.selectRowIndexes([outline.row(forItem: n)], byExtendingSelection: false)
         }
-        if visibleTop > 0 { outline.scrollRowToVisible(min(visibleTop, outline.numberOfRows - 1)) }
+        restore(origin)   // exactly where it was, not snapped to a row
     }
 
     private func expandedURLs() -> Set<URL> {
@@ -293,7 +348,7 @@ final class FileSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
         let row = outline.row(forItem: n)
         guard row >= 0 else { return }
         outline.selectRowIndexes([row], byExtendingSelection: false)
-        outline.scrollRowToVisible(row)
+        if !holdScroll { outline.scrollRowToVisible(row) }
     }
 
     private func watch(_ url: URL?) {
@@ -361,6 +416,7 @@ final class FileSidebar: NSView, NSOutlineViewDataSource, NSOutlineViewDelegate,
     private func openFile(_ url: URL) {
         if url.standardizedFileURL == current?.standardizedFileURL { return }
         lastOpenRequest = url
+        if let st = viewState { Self.handoff = (url, st) }
         FileDrop.open(url)
     }
 

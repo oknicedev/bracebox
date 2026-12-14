@@ -855,6 +855,48 @@ enum SelfTest {
             gd.close()
         }
 
+        // A file opened from the sidebar: the new tab's sidebar shows the same folder, expanded the
+        // same way, scrolled to the same place.
+        do {
+            let fm = FileManager.default
+            let dir = fm.temporaryDirectory.appendingPathComponent("bracebox-sidebar-\(getpid())")
+            try? fm.createDirectory(at: dir.appendingPathComponent("sub"), withIntermediateDirectories: true)
+            defer { try? fm.removeItem(at: dir) }
+            for i in 0..<120 { try? Data("{\"i\": \(i)}".utf8).write(to: dir.appendingPathComponent(String(format: "f%03d.json", i))) }
+            try? Data("{}".utf8).write(to: dir.appendingPathComponent("sub/inner.json"))
+            func window(_ u: URL) -> (JSONDocument, DocWindowController) {
+                let d = JSONDocument()
+                try! d.read(from: u, ofType: "public.json")
+                d.fileURL = u   // as opening it does
+                d.makeWindowControllers()
+                let c = d.controller!
+                c.window?.setContentSize(NSSize(width: 900, height: 500))
+                c.window?.layoutIfNeeded()
+                return (d, c)
+            }
+            let (d1, c1) = window(dir.appendingPathComponent("f000.json"))
+            let sb1 = c1.sidebar
+            sb1.revealCurrent()
+            // Scroll part-way down (not on a row boundary).
+            let clip1 = sb1.subviews.compactMap { $0 as? NSScrollView }.first!.contentView
+            clip1.scroll(to: NSPoint(x: 0, y: 913.5))
+            sb1.subviews.compactMap { $0 as? NSScrollView }.first!.reflectScrolledClipView(clip1)
+            let before = clip1.bounds.origin
+            let target = dir.appendingPathComponent("f070.json")
+            FileSidebar.handoff = (target, sb1.viewState!)
+            let (d2, c2) = window(target)
+            c2.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification))
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+            let clip2 = c2.sidebar.subviews.compactMap { $0 as? NSScrollView }.first!.contentView
+            check(c2.sidebar.root == sb1.root && abs(clip2.bounds.origin.y - before.y) < 0.5 && before.y > 100
+                  && c2.sidebar.current?.lastPathComponent == "f070.json",
+                  "a file opened from the sidebar keeps the list where it was (\(before.y) → \(clip2.bounds.origin.y))")
+            // Refreshing keeps the exact scroll position too.
+            sb1.refresh()
+            check(abs(clip1.bounds.origin.y - before.y) < 0.5, "refreshing the sidebar doesn't move the list (\(clip1.bounds.origin.y))")
+            d1.close(); d2.close()
+        }
+
         // Opening a file replaces a lone new document nobody typed in, and leaves one with text alone.
         if Bundle.main.bundleIdentifier == nil {
             print("  skip  opening files through the document controller (run from BraceBox.app to test)")
