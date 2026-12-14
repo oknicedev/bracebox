@@ -104,6 +104,10 @@ final class SaveStatePill: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard state != .clean || alphaValue > 0, !title.isEmpty else { return }
         let r = bounds.insetBy(dx: Self.margin + 0.5, dy: max(0.5, (bounds.height - 22) / 2 + 0.5))
+        // Shown again from a hidden toolbar slot, AppKit can ask for a drawing before the slot has a
+        // size: the inset rect is then null (infinite/NaN coordinates), and stroking the check mark
+        // through NaN points throws. Draw nothing until there's room; the next layout redraws.
+        guard !r.isNull, r.width >= 20, r.height >= 10, r.origin.x.isFinite, r.origin.y.isFinite else { return }
         let capsule = NSBezierPath(roundedRect: r, xRadius: r.height / 2, yRadius: r.height / 2)
         tint.withAlphaComponent(hovering ? 0.24 : 0.15).setFill()
         capsule.fill()

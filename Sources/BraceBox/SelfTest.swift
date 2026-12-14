@@ -895,6 +895,44 @@ enum SelfTest {
                 check(c.window?.toolbar?.items.first(where: { $0.itemIdentifier == .saveState })?.isHidden == true,
                       "changes: no saved-state slot in the toolbar when opened")
             }
+            // The pill drawn before its toolbar slot has a size (the crash on ⌘S without changes):
+            // nothing to draw, and no exception from a check mark through NaN points.
+            do {
+                let pill = SaveStatePill(frame: .zero)
+                pill.set(.saved, animated: false)
+                let img = NSImage(size: NSSize(width: 10, height: 10), flipped: true) { _ in pill.draw(pill.bounds); return true }
+                _ = img.tiffRepresentation
+                let stat = DiffStatButton(frame: .zero)
+                stat.set(added: 1, removed: 2)
+                let img2 = NSImage(size: NSSize(width: 10, height: 10), flipped: false) { _ in stat.draw(stat.bounds); return true }
+                _ = img2.tiffRepresentation
+                check(true, "changes: the Saved pill and the +/− button draw safely before they have a size")
+            }
+            // ⌘S with nothing changed (it used to crash): saves, says Saved, stays clean.
+            d.save(nil)
+            let saveEnd = Date().addingTimeInterval(2)
+            while c.savePill.state != .saved && Date() < saveEnd { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+            check(c.savePill.state == .saved && !d.isDocumentEdited && c.changes.marks.isEmpty,
+                  "changes: ⌘S on an unchanged file saves and says Saved (\(c.savePill.state))")
+            c.savePill.set(.clean, animated: false)
+            do {   // the same for a JSON file, with its window (and toolbar) on screen
+                let ju = fm.temporaryDirectory.appendingPathComponent("bracebox-save-\(UUID().uuidString).json")
+                try! original.write(to: ju)
+                let jd = JSONDocument()
+                try! jd.read(from: ju, ofType: "public.json")
+                jd.fileURL = ju
+                jd.fileType = "public.json"
+                jd.makeWindowControllers()
+                jd.controller?.showWindow(nil)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+                jd.save(nil)
+                let end = Date().addingTimeInterval(3)
+                while Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+                check(!jd.isDocumentEdited && (try? Data(contentsOf: ju)) == original,
+                      "changes: ⌘S on an unchanged JSON file keeps it byte for byte")
+                jd.close()
+                try? fm.removeItem(at: ju)
+            }
             tv.insertText("!", replacementRange: NSRange(location: at(3) + 6, length: 0))          // line 3 changed
             tv.insertText("new\n", replacementRange: NSRange(location: at(10), length: 0))         // a line before line 10
             tv.insertText("", replacementRange: NSRange(location: at(30), length: ("line 30\n" as NSString).length))   // line 30 gone
