@@ -106,7 +106,7 @@ main() {
 
   echo
   bold "✓ BraceBox $version is installed in $dest"
-  echo "  Open any text file with it (or drop one on its window). Open it. Fold it. Fix it."
+  echo "  Open any text file with it (or drop one on its window). Big files. No big deal."
   echo "  Future updates install from inside the app."
   echo
 }

@@ -83,7 +83,40 @@ enum Snapshot {
             wc.window?.contentView?.layoutSubtreeIfNeeded()
         }
         if args.contains("--regex") { Finder.useRegex = true }
-        if let q = value("--search") { wc.searchFor(q) }
+        if args.contains("--changes") {   // demo edits: a changed line, an added one, a deleted one
+            let tv = wc.textView!
+            func lineStart(_ n: Int) -> Int {
+                var loc = 0
+                for _ in 0..<n { loc = NSMaxRange((tv.string as NSString).lineRange(for: NSRange(location: loc, length: 0))) }
+                return loc
+            }
+            let l3 = (tv.string as NSString).lineRange(for: NSRange(location: lineStart(3), length: 0))
+            tv.insertText(" // edited", replacementRange: NSRange(location: NSMaxRange(l3) - 1, length: 0))
+            tv.insertText("    \"added\": true,\n", replacementRange: NSRange(location: lineStart(7), length: 0))
+            let gone = (tv.string as NSString).lineRange(for: NSRange(location: lineStart(12), length: 0))
+            tv.insertText("", replacementRange: gone)
+            wc.changes.recomputeNow()
+            wc.updateSavePill(animated: false)
+            let pill = wc.savePill
+            pill.setFrameSize(pill.intrinsicContentSize)
+            pill.alphaValue = 1
+            // The toolbar isn't in the snapshot: the pill goes in a file of its own, on the window's colour.
+            let size = NSSize(width: pill.bounds.width + 16, height: 38)
+            let image = NSImage(size: size, flipped: true) { r in
+                w.backgroundColor.setFill(); r.fill()
+                NSGraphicsContext.current?.cgContext.translateBy(x: 8, y: 8)
+                w.effectiveAppearance.performAsCurrentDrawingAppearance { pill.draw(pill.bounds) }
+                return true
+            }
+            if let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
+                try? rep.representation(using: .png, properties: [:])?.write(to: out.deletingPathExtension().appendingPathExtension("pill.png"))
+            }
+        }
+        if args.contains("--special") {   // for this render only (the setting isn't changed)
+            (wc.textView.layoutManager as? FoldLayoutManager)?.showsSpecialCharacters = true
+            wc.textView.needsDisplay = true
+        }
+                if let q = value("--search") { wc.searchFor(q) }
         if let r = value("--replace") { wc.showReplace(nil); wc.replaceField.stringValue = r; wc.updateStatus() }
         w.contentView?.layoutSubtreeIfNeeded()
         if let dy = value("--scroll").flatMap(Double.init) {
@@ -92,6 +125,15 @@ enum Snapshot {
             clip.scroll(to: NSPoint(x: clip.bounds.minX, y: clip.bounds.minY + dy))
             sv.reflectScrolledClipView(clip)
             wc.tree.resize()
+        }
+        if args.contains("--savediff") {   // the side-by-side "unsaved changes" window instead
+            wc.showUnsavedChanges(nil)
+            if let d = wc.savedDiff, let dw = d.window {
+                d.go(to: 0)
+                dw.contentView?.layoutSubtreeIfNeeded()
+                d.view.display()
+                return save(dw, to: out)
+            }
         }
         return save(w, to: out)
     }

@@ -37,7 +37,7 @@ final class AboutPane: NSView {
             s.shadowBlurRadius = 10; s.shadowOffset = NSSize(width: 0, height: -4); return s
         }()
         let name = GlitchTitle(text: "BraceBox", size: 30)
-        let tagline = NSTextField(labelWithString: "Open it. Fold it. Fix it.")
+        let tagline = NSTextField(labelWithString: "Big files. No big deal.")
         tagline.font = .systemFont(ofSize: 15, weight: .medium)
         tagline.textColor = NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? AboutPane.teal : Theme.c(0x0B8F82) }
         let blurb = NSTextField(wrappingLabelWithString: "A fast, minimalist text editor for macOS. It colours and folds code, markup and configs, finds and replaces, compares files, knows JSON inside out, and opens huge files in seconds.")

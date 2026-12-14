@@ -574,8 +574,21 @@ final class TextFolding: NSObject, NSLayoutManagerDelegate {
     /// of the deep part, as nothing, anyway).
     func layoutManager(_ lm: NSLayoutManager, shouldUse action: NSLayoutManager.ControlCharacterAction,
                        forControlCharacterAt charIndex: Int) -> NSLayoutManager.ControlCharacterAction {
-        guard let k = hiddenIndex(at: charIndex), breaks[k] >= 0, charIndex == breaks[k] + 1 else { return action }
-        return .zeroAdvancement
+        if let k = hiddenIndex(at: charIndex), breaks[k] >= 0, charIndex == breaks[k] + 1 { return .zeroAdvancement }
+        // A stray control character (BEL, ESC, NUL…) gets a one-character gap rather than no width
+        // at all, so there's a sign of it, and room for its mark under Show Special Characters.
+        if hiddenIndex(at: charIndex) == nil, let s = lm.textStorage?.string as NSString?, charIndex < s.length {
+            switch s.character(at: charIndex) {
+            case 0x00...0x08, 0x0E...0x1F, 0x7F: return .whitespace
+            default: break
+            }
+        }
+        return action
+    }
+
+    func layoutManager(_ lm: NSLayoutManager, boundingBoxForControlGlyphAt glyphIndex: Int, for textContainer: NSTextContainer,
+                       proposedLineFragment proposedRect: NSRect, glyphPosition: NSPoint, characterIndex charIndex: Int) -> NSRect {
+        NSRect(x: glyphPosition.x, y: 0, width: RowRenderer.shared.charWidth, height: proposedRect.height)
     }
 
     /// The closing line of a fold goes up beside its header, after the pill.
@@ -737,6 +750,8 @@ final class FoldTypesetter: NSATSTypesetter {
 /// (right of the pill) find its characters.
 final class FoldLayoutManager: NSLayoutManager {
     weak var folding: TextFolding?
+    /// View › Show Special Characters.
+    var showsSpecialCharacters = false
 
     /// `r` without the folds' deep (laid out as nothing) glyphs.
     private func visiblePieces(_ r: NSRange) -> [NSRange] {
@@ -792,7 +807,10 @@ final class FoldLayoutManager: NSLayoutManager {
     }
 
     override func drawGlyphs(forGlyphRange r: NSRange, at origin: NSPoint) {
-        for p in visiblePieces(r) { super.drawGlyphs(forGlyphRange: p, at: origin) }
+        for p in visiblePieces(r) {
+            super.drawGlyphs(forGlyphRange: p, at: origin)
+            if showsSpecialCharacters { drawSpecialCharacters(p, at: origin) }
+        }
     }
 
     override func glyphIndex(for point: NSPoint, in container: NSTextContainer,

@@ -226,6 +226,7 @@ extension Notification.Name {
     /// The sidebar was shown or hidden in one window: every document window follows.
     static let sidebarVisibilityChanged = Notification.Name("BraceBoxSidebarVisibilityChanged")
     static let wrapLinesChanged = Notification.Name("BraceBoxWrapLinesChanged")
+    static let specialCharactersChanged = Notification.Name("BraceBoxSpecialCharactersChanged")
 }
 
 /// The user's choices, persisted in UserDefaults.
@@ -277,6 +278,15 @@ enum Settings {
         set {
             UserDefaults.standard.set(newValue, forKey: "WrapLines")
             NotificationCenter.default.post(name: .wrapLinesChanged, object: nil)
+        }
+    }
+
+    /// View › Show Special Characters: marks for spaces, tabs, line ends and invisible characters.
+    static var showSpecialCharacters: Bool {
+        get { UserDefaults.standard.bool(forKey: "ShowSpecialCharacters") }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "ShowSpecialCharacters")
+            NotificationCenter.default.post(name: .specialCharactersChanged, object: nil)
         }
     }
 
