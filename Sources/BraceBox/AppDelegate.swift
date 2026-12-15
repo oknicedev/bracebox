@@ -185,7 +185,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         Streaming (playlists, manifests, VAST/VMAP, subtitles)
         ⌘I  Stream Inspector    ⇧⌘O  open a URL    ⌘R  reload    ⌃⌘R  follow live
-        ⌘-click or ⌘↩  open the link (variant, segment, key, ad tag, sidecar)
+        ⌘-click or ⌘↩  open the link (variant, key, ad tag, sidecar); on a segment, inspect it
+        ⌥⌘↩  inspect the segment on this line    ⌃⌥⌘A  check rendition alignment (master playlist)
         ⌥⌘P  play in the preview    ⇧⌘D  decode (SCTE-35, PSSH, JWT, base64, hex, %)
         ⌃⌘T  shift subtitle timings
         """
@@ -270,6 +271,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             .separator(),
             item("Open Link at Cursor", #selector(DocWindowController.openLinkAtCursor(_:)), "\r"),
             item("Play in Preview", #selector(DocWindowController.playStreamDocument(_:)), "p", [.command, .option]),
+            item("Inspect Segment at Cursor", #selector(DocWindowController.inspectSegmentAtCursor(_:)), "\r", [.command, .option]),
             .separator(),
             item("Decode Selection", #selector(DocWindowController.decodeSelection(_:)), "d", [.command, .shift]),
             nested("Encode", [
@@ -289,6 +291,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 item("Convert to SBV", #selector(DocWindowController.convertSubtitles(_:)), tag: 2),
             ]),
             nested("HLS", [
+                item("Check Rendition Alignment", #selector(DocWindowController.checkRenditionAlignment(_:)), "a", [.command, .control, .option]),
+                .separator(),
                 item("Make URIs Absolute", #selector(DocWindowController.makeURIsAbsolute(_:))),
                 item("Insert Ad Break (CUE-OUT)…", #selector(DocWindowController.insertAdBreak(_:)), tag: 0),
                 item("Insert Ad Break (DATERANGE)…", #selector(DocWindowController.insertAdBreak(_:)), tag: 1),

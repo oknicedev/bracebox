@@ -110,8 +110,24 @@ button). It is worked out again as you type, and every row in it jumps to its li
   decoded field by field.
 - **Links**: URIs, BaseURLs, expanded `$Number$`/`$Time$` segment templates, keys, ad tags and
   sidecars are underlined. ⌘-click (or ⌘↩) opens a playlist or manifest in a new tab (fetched from
-  the web when it's remote, relative to where the document came from), plays media, or copies a
-  tracking beacon (BraceBox never fires one).
+  the web when it's remote, relative to where the document came from), inspects a segment, plays
+  an ad's media file, or copies a tracking beacon (BraceBox never fires one).
+- **Segment inspector**: ⌘-click a segment in a playlist or manifest (or ⌥⌘↩ on its line) and
+  BraceBox fetches it, with its byte range and init segment, and explains it. For fMP4/CMAF: the box
+  tree, tracks with codec strings read from `avcC`/`hvcC`/`av1C`/`esds`, per-track decode times
+  and durations, whether video starts on a keyframe, encryption (`tenc` scheme and default KID,
+  `pssh` per DRM system) and `emsg` events (SCTE-35 and ID3 decoded). For MPEG-TS: PAT/PMT, each
+  PID's codec, first PTS and duration, keyframe at the start, continuity errors, and SCTE-35 and ID3
+  timed metadata. For packed audio: ID3 timestamps and ADTS frames. Then it checks the segment
+  against the document: actual duration vs. EXTINF, codec vs. CODECS, key ID vs. `default_KID`,
+  keyframe vs. `EXT-X-INDEPENDENT-SEGMENTS`. A whole MP4 is read up to its first 4 MB, which also
+  tells you whether it's fast-start.
+- **Rendition alignment**: on a master playlist, Check Rendition Alignment (the inspector's button,
+  or ⌃⌥⌘A) fetches every variant and rendition and lays them on one timeline. VOD: segment
+  boundaries that don't line up with the reference variant, discontinuities that are missing or
+  elsewhere, and total durations. Live: program date times of the same media sequence number, the
+  live edge each rendition is at, and media and discontinuity sequence numbers. Audio segments sized
+  to whole AAC frames aren't flagged.
 - **Preview**: ⌥⌘P plays the playlist as it is in the editor, edits included, with playback
   statistics; ▶ in the ladder plays one variant. DASH gets a button for the DASH-IF reference
   player. Subtitles play on a caption stage with the cue timeline, placed as the cue settings say,
@@ -226,8 +242,11 @@ Developer commands, all run on the same binary:
 .build/release/BraceBox --lint *.m3u8 *.mpd *.vtt    # problems only; exits 1 on errors
 .build/release/BraceBox --scte35 /DAvAAAA…          # decode a SCTE-35 cue (base64 or hex)
 .build/release/BraceBox --decode <text>             # what Stream › Decode Selection shows
+.build/release/BraceBox --segment <file|url>        # the segment inspector [--init i] [--expect s] [--dump]
+.build/release/BraceBox --segment list.m3u8 --line n  # …on the segment at that line, in context
+.build/release/BraceBox --align master.m3u8|url     # the rendition alignment check (exit 1 on errors)
 .build/release/BraceBox --templates dir/            # writes the New from Template documents
-.build/release/BraceBox --snapshot a.json out.png [--inspector|--noinspector] [--line n] [--iscroll dy] [--width w] [--height h] [--dark] [--fold] [--search q] [--regex] [--replace r] [--foldline n] [--scroll dy] [--special] [--changes [--savediff]] [--diff b.json] [--theme id] [--font family] [--size n] [--settings [themes|about] [--custom]]
+.build/release/BraceBox --snapshot a.json out.png [--inspector|--noinspector] [--line n] [--tool segment|align] [--iscroll dy] [--width w] [--height h] [--dark] [--fold] [--search q] [--regex] [--replace r] [--foldline n] [--scroll dy] [--special] [--changes [--savediff]] [--diff b.json] [--theme id] [--font family] [--size n] [--settings [themes|about] [--custom]]
 ```
 
 © 2026 OK, nice! · Low drama, high five.

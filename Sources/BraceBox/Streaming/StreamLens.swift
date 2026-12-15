@@ -82,7 +82,7 @@ enum StreamLens {
                 let resolved = StreamKit.resolve(l.raw.contains("[") ? AdAnalyzer.fillMacros(l.raw) : l.raw, base: base)
                 let verb: String
                 switch l.kind {
-                case .media: verb = "⌘-click to play"
+                case .media: verb = syntax == .m3u8 || syntax == .dash ? "⌘-click to inspect the segment" : "⌘-click to play"
                 case .tracking: verb = "⌘-click copies (beacons aren't fired)"
                 case .web, .image: verb = "⌘-click opens in the browser"
                 default: verb = "⌘-click opens in a tab"

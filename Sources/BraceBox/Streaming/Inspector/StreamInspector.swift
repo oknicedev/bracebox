@@ -161,7 +161,7 @@ final class StreamInspector: NSView {
     let stageCard = CaptionStageCard()
     private var header: HeaderCard?
     private let empty = NSStackView()
-    var cursorLine: Int? { didSet { if cursorLine != oldValue { cards.forEach { $0.needsDisplay = true } } } }
+    var cursorLine: Int? { didSet { if cursorLine != oldValue { (toolCards + cards).forEach { $0.needsDisplay = true } } } }
     private(set) var report: StreamReport?
 
     var onJump: ((Int) -> Void)?
@@ -214,7 +214,7 @@ final class StreamInspector: NSView {
         let t = RowRenderer.shared.theme
         bg.color = t.isTranslucent ? .clear : t.background
         appearance = t.appearance.flatMap(NSAppearance.init(named:))
-        cards.forEach { $0.needsDisplay = true }
+        (toolCards + cards).forEach { $0.needsDisplay = true }
         stageCard.refresh()
     }
 
@@ -241,7 +241,7 @@ final class StreamInspector: NSView {
         guard let r = report else {
             playerCard.removeFromSuperview()
             stageCard.removeFromSuperview()
-            content.addSubview(empty)
+            if toolCards.isEmpty { content.addSubview(empty) }
             relayout()
             return
         }
@@ -260,18 +260,8 @@ final class StreamInspector: NSView {
             case .stage:
                 stageCard.cues = r.cues ?? []
                 cards.append(stageCard)
-            case .facts(let t, let f): cards.append(FactsCard(title: t, facts: f))
-            case .table(let t, let cols, let rows, let note): cards.append(TableCard(title: t, columns: cols, rows: rows, note: note))
-            case .ladder(let t, let rungs):
-                let l = LadderCard(title: t, rungs: rungs)
-                l.resolve = resolve
-                l.playingURI = playingVariant
-                cards.append(l)
-            case .segments(let t, let s, let target): cards.append(SegmentsCard(title: t, segments: s, target: target))
-            case .breaks(let t, let total, let b): cards.append(BreaksCard(title: t, total: total, breaks: b))
-            case .tracking(let t, let d, let e): cards.append(TrackingCard(title: t, duration: d, events: e))
-            case .scte(let t, let items): cards.append(SCTECard(title: t, items: items))
-            case .note(let t, let b): cards.append(NoteCard(title: t, body: b))
+            default:
+                if let c = makeCard(card) { cards.append(c) }
             }
             if !placedExtra, case .facts = card { cards += extra; placedExtra = true }
         }
@@ -283,6 +273,60 @@ final class StreamInspector: NSView {
             if c.superview !== content { content.addSubview(c) }
         }
         relayout()
+    }
+
+    /// A card for a report card (not the shared player and stage).
+    func makeCard(_ card: StreamReport.Card) -> InspectorCard? {
+        switch card {
+        case .player, .stage: return nil
+        case .facts(let t, let f): return FactsCard(title: t, facts: f)
+        case .table(let t, let cols, let rows, let note): return TableCard(title: t, columns: cols, rows: rows, note: note)
+        case .ladder(let t, let rungs):
+            let l = LadderCard(title: t, rungs: rungs)
+            l.resolve = resolve
+            l.playingURI = playingVariant
+            return l
+        case .segments(let t, let s, let target): return SegmentsCard(title: t, segments: s, target: target)
+        case .breaks(let t, let total, let b): return BreaksCard(title: t, total: total, breaks: b)
+        case .tracking(let t, let d, let e): return TrackingCard(title: t, duration: d, events: e)
+        case .scte(let t, let items): return SCTECard(title: t, items: items)
+        case .note(let t, let b): return NoteCard(title: t, body: b)
+        case .lanes(let t, let lanes, let focus): return LanesCard(title: t, lanes: lanes, focus: focus)
+        }
+    }
+
+    // MARK: Pinned tool results
+
+    /// Cards of a tool's result (segment inspector, alignment check), shown above the document's
+    /// own and kept while it's re-analysed, until dismissed or replaced.
+    private(set) var toolCards: [InspectorCard] = []
+    private(set) var toolKind: String?
+
+    func showTool(_ kind: String, report r: StreamReport, buttons: [(title: String, action: InspectorAction)]) {
+        clearTool(relayout: false)
+        let h = ToolHeaderCard(kind: kind, report: r)
+        h.buttons = buttons
+        h.onClose = { [weak self] in self?.clearTool() }
+        toolKind = kind
+        toolCards = [h]
+        toolCards.append(ProblemsCard(problems: r.problems))
+        toolCards += r.cards.compactMap(makeCard)
+        empty.removeFromSuperview()
+        for c in toolCards {
+            c.inspector = self
+            content.addSubview(c)
+        }
+        relayout()
+        content.scroll(NSPoint(x: 0, y: -scroll.contentInsets.top))
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
+
+    func clearTool(relayout again: Bool = true) {
+        toolCards.forEach { $0.removeFromSuperview() }
+        toolCards = []
+        toolKind = nil
+        if report == nil && again { content.addSubview(empty) }
+        if again { relayout() }
     }
 
     func setLive(_ text: String?, active: Bool) {
@@ -299,7 +343,7 @@ final class StreamInspector: NSView {
     func relayout() {
         let w = scroll.contentView.bounds.width
         guard w > 50 else { return }
-        if empty.superview != nil {
+        if empty.superview != nil && toolCards.isEmpty {
             let s = empty.fittingSize
             empty.frame = NSRect(x: 0, y: 0, width: w, height: max(s.height, 200))
             empty.arrangedSubviews.compactMap { $0 as? NSTextField }.forEach { $0.preferredMaxLayoutWidth = w - 32 }
@@ -308,12 +352,12 @@ final class StreamInspector: NSView {
         }
         var y: CGFloat = 10
         let cw = w - 20
-        for c in cards {
+        for c in toolCards + cards {
             let h = c.height(for: cw)
             c.frame = NSRect(x: 10, y: y, width: cw, height: h)
             c.needsLayout = true
             c.needsDisplay = true
-            y += h + (c is HeaderCard ? 6 : 10)
+            y += h + (c is HeaderCard ? 6 : c === toolCards.last ? 18 : 10)
         }
         content.frame = NSRect(x: 0, y: 0, width: w, height: max(y, scroll.contentView.bounds.height - scroll.contentInsets.top))
     }
