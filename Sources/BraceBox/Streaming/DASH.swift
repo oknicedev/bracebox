@@ -188,7 +188,8 @@ enum DASHAnalyzer {
                     let bw = Double(rep["bandwidth"] ?? "")
                     if bw == nil { r.problem(.error, rep.line, "Representation needs bandwidth", rep.tagRange) }
                     let codec = rep["codecs"] ?? a["codecs"]
-                    if codec == nil { r.problem(.warning, rep.line, "No codecs on the Representation or its AdaptationSet", rep.tagRange) }
+                    let mimeHere = (rep["mimeType"] ?? a["mimeType"] ?? "").lowercased()
+                    if codec == nil && contentType != "image" && mimeHere != "text/vtt" && !mimeHere.contains("ttml") { r.problem(.warning, rep.line, "No codecs on the Representation or its AdaptationSet", rep.tagRange) }
                     if let c = codec, StreamKit.describeCodec(c) == nil, !c.contains(",") { r.problem(.info, rep.line, "Unrecognised codec \"\(c)\"", rep.tagRange) }
                     let w = Int(rep["width"] ?? a["width"] ?? ""), h = Int(rep["height"] ?? a["height"] ?? "")
                     if contentType == "video" && (w == nil || h == nil) { r.problem(.warning, rep.line, "A video Representation without width and height", rep.tagRange) }
@@ -225,7 +226,7 @@ enum DASHAnalyzer {
                         }
                         if ids.contains("Time") && t.timeline.isEmpty { r.problem(.error, t.line, "$Time$ needs a SegmentTimeline", t.node?.attr("media")?.valueRange) }
                         if ids.contains("Time") && ids.contains("Number") { r.problem(.error, t.line, "$Number$ and $Time$ can't be used together", t.node?.attr("media")?.valueRange) }
-                        if !ids.contains("Time") && !ids.contains("Number") { r.problem(.warning, t.line, "The media template has neither $Number$ nor $Time$: every segment gets the same URL", t.node?.attr("media")?.valueRange) }
+                        if !ids.contains("Time") && !ids.contains("Number") && contentType != "image" { r.problem(.warning, t.line, "The media template has neither $Number$ nor $Time$: every segment gets the same URL", t.node?.attr("media")?.valueRange) }
                         if t.duration == nil && t.timeline.isEmpty { r.problem(.error, t.line, "SegmentTemplate needs a duration or a SegmentTimeline", t.node?.tagRange) }
                     }
                     // Expand: durations and URLs.
@@ -291,6 +292,7 @@ enum DASHAnalyzer {
         if !rungs.isEmpty { r.cards.append(.ladder("Bitrate ladder", rungs.sorted { ($0.kind == .video ? 2 : $0.kind == .audio ? 1 : 0, $0.bandwidth) > ($1.kind == .video ? 2 : $1.kind == .audio ? 1 : 0, $1.bandwidth) })) }
         if !breaks.isEmpty { r.cards.append(.breaks(title: periods.count > 1 ? "Periods and events" : "Events", total: total, breaks: breaks)) }
         if !asRows.isEmpty { r.cards.append(.table(title: "Adaptation sets", columns: ["Type", "MIME", "Codecs", "Language", "Reps", "Roles", "Protection"], rows: asRows, note: nil)) }
+        CaptionInfo.dash(mpd, &r)
         if !firstSegments.isEmpty {
             let target = maxSegDur ?? firstSegments.map(\.duration).max() ?? 1
             r.cards.append(.segments(title: firstSegmentTitle, segments: firstSegments, target: target))

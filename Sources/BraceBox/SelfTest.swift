@@ -563,6 +563,78 @@ enum SelfTest {
             """
             let lv = DASHPlan.build(live, base: URL(string: "https://cdn.test/x.mpd")).allReps.first
             check(lv?.segments.last?.number == 14 && lv?.segments.count == 3, "DASH: a live numbered template's window ends at the live edge (\(lv?.segments.map { $0.number ?? 0 } ?? []))")
+
+            // Subtitles and captions: the manifest cards, the decoders, the players' tracks.
+            let capDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../samples/streaming/captions").standardized
+            func bytes(_ n: String) -> [UInt8] { (try? Data(contentsOf: capDir.appendingPathComponent(n))).map { [UInt8]($0) } ?? [] }
+            let badMaster = """
+            #EXTM3U
+            #EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="s",NAME="English",LANGUAGE="en",URI="en.m3u8"
+            #EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="s",NAME="English forced",LANGUAGE="en",FORCED=YES,URI="enf.m3u8"
+            #EXT-X-MEDIA:TYPE=CLOSED-CAPTIONS,GROUP-ID="c",NAME="CC",LANGUAGE="en",INSTREAM-ID="CC5"
+            #EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=640x360,CODECS="avc1.4d401e",SUBTITLES="s",CLOSED-CAPTIONS="c"
+            a.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720,CODECS="avc1.4d401f",CLOSED-CAPTIONS=NONE
+            b.m3u8
+            """
+            let bm = HLSAnalyzer.report(badMaster as NSString)
+            let subsCard = bm.cards.contains { if case .table(let t, _, let rows, _) = $0 { return t == "Subtitles & captions" && rows.count == 3 }; return false }
+            check(subsCard && bm.problems.contains { $0.line == 2 && $0.message.contains("AUTOSELECT") }
+                  && bm.problems.contains { $0.line == 3 && $0.message.contains("CC5") }
+                  && bm.problems.contains { $0.severity == .error && $0.message.contains("CLOSED-CAPTIONS=NONE") }
+                  && bm.problems.contains { $0.line == 6 && $0.message.contains("no SUBTITLES group") },
+                  "captions: HLS subtitle and caption renditions, forced without AUTOSELECT, bad INSTREAM-ID, NONE on some variants")
+            let ceaOK = CaptionInfo.parseCEA("CC1=eng;CC3=deu", is708: false).map { "\($0.channel)=\($0.lang ?? "")" } == ["CC1=eng", "CC3=deu"]
+                && CaptionInfo.parseCEA("eng;spa", is708: false).map(\.channel) == ["CC1", "CC3"]
+                && CaptionInfo.parseCEA("1=lang:eng;2=lang:deu,war:1", is708: true).map { $0.lang ?? "" } == ["eng", "deu"]
+                && CaptionInfo.parseCEA("CC9=eng", is708: false).isEmpty
+            let capMPD = (try? String(contentsOf: capDir.appendingPathComponent("captions.mpd"), encoding: .utf8)) ?? ""
+            let dm = DASHAnalyzer.report(capMPD as NSString)
+            let dashRows = dm.cards.compactMap { c -> Int? in if case .table(let t, _, let rows, _) = c, t == "Subtitles & captions" { return rows.count }; return nil }.first
+            check(ceaOK && dashRows == 5 && dm.problems.filter({ $0.severity != .info }).isEmpty,
+                  "captions: DASH text AdaptationSets and the cea-608 Accessibility descriptor (\(dashRows ?? 0) tracks)")
+
+            var dec = CEA608()
+            for (i, p) in CEA608.popOnPairs(["HELLO", "WORLD"]).enumerated() { dec.feed(field: 0, p.0, p.1, time: Double(i) / 30) }
+            let shownAt = Double(CEA608.popOnPairs(["HELLO", "WORLD"]).count - 2) / 30
+            for p in CEA608.clearPairs { dec.feed(field: 0, p.0, p.1, time: 2) }
+            dec.finish(time: 3)
+            check(dec.cues.count == 1 && dec.cues[0].text == "HELLO\nWORLD" && abs(dec.cues[0].start - shownAt) < 0.001 && dec.cues[0].end == 2 && dec.cues[0].row == 12,
+                  "captions: CEA-608 pop-on (doubled control codes, PACs, EOC, EDM) \(dec.cues.map(\.text))")
+            let ts0 = CaptionExtract.fromTS(bytes("video0.ts"))
+            check(ts0?.cues.first.map { $0.channel == "CC1" && $0.text == "HELLO FROM CC1" && abs($0.start - (1.4 + 14.0 / 30)) < 0.01 && abs($0.end - 3.4) < 0.01 } == true
+                  && ts0?.cues.contains { $0.channel == "CC3" && $0.text.hasPrefix("ROLL ONE") } == true,
+                  "captions: CEA-608 from the H.264 SEI of an MPEG-TS segment, pop-on and roll-up")
+            let wInit = MP4Info.parse(bytes("wvtt-en-init.mp4"))
+            let w2 = bytes("wvtt-en-2.m4s")
+            let wc = CaptionExtract.fromMP4(MP4Info.parse(w2, initTracks: wInit.tracks, initTrex: wInit.trex), bytes: w2).first?.cues
+            let tInit = MP4Info.parse(bytes("ttml-es-init.mp4"))
+            let t1 = bytes("ttml-es-1.m4s")
+            let tc = CaptionExtract.fromMP4(MP4Info.parse(t1, initTracks: tInit.tracks, initTrex: tInit.trex), bytes: t1).first?.cues
+            check(wc?.map(\.text) == ["Subtitle one", "Subtitle two\nacross a boundary"] && wc?.first?.end == 2.5 && wc?.last?.start == 3 && wc?.last?.end == 4
+                  && tc?.map(\.text) == ["Subtítulo uno"] && tc?.first?.start == 0.5,
+                  "captions: WebVTT (wvtt) and TTML (stpp) samples in fMP4")
+            let vtt = CaptionExtract.fromText(String(decoding: bytes("subs-en-1.vtt"), as: UTF8.self))
+            check(vtt?.cues.count == 2 && abs((vtt?.timestampMap.flatMap(CaptionExtract.timestampOffset) ?? 0) - 1.4) < 1e-9, "captions: a WebVTT segment and its X-TIMESTAMP-MAP")
+            let capPlan = DASHPlan.build(capMPD, base: capDir.appendingPathComponent("captions.mpd"))
+            let tracks = DASHTextFeeder.tracks(of: capPlan)
+            check(tracks.map(\.kind) == ["captions", "captions", "subtitles", "subtitles", "captions"] && tracks.first?.key == "cc|CC1",
+                  "captions: the DASH player's tracks (\(tracks.map(\.label)))")
+
+            // Thumbnails: an I-frame playlist's byte ranges, a TS keyframe, a JPEG tile.
+            let iframes = ThumbnailSources.media(String(decoding: bytes("iframes.m3u8"), as: UTF8.self), base: capDir.appendingPathComponent("iframes.m3u8"), own: true)
+            let first = iframes.items.first
+            var pic: CGImage?
+            if let f = first, let r = f.range { if case .success(let p) = KeyframeDecoder.ts(Array(bytes(f.url.lastPathComponent)[r])) { pic = p.image } }
+            var tile: CGImage?
+            if case .success(let p) = KeyframeDecoder.tile(bytes("tiles.jpg"), (1, 2, 4, 3)) { tile = p.image }
+            check(iframes.kind == .iframes && iframes.items.count == 12 && iframes.items[5].time == 5 && pic?.width == 160 && pic?.height == 90 && tile?.width == 160,
+                  "thumbnails: I-frame playlist byte ranges decode to 160×90 keyframes; a sprite's tile")
+            let dashThumbs = ThumbnailSources.dash(capPlan)
+            check(dashThumbs?.kind == .tiles && dashThumbs?.items.count == 12 && dashThumbs?.items[7].tile.map { $0.col == 3 && $0.row == 1 } == true,
+                  "thumbnails: a DASH thumbnail_tile AdaptationSet")
+            check(LocalServer.range("0-99", count: 500) == 0..<100 && LocalServer.range("-10", count: 50) == 40..<50 && LocalServer.range("600-", count: 500) == nil,
+                  "local preview server: Range requests")
         }
         pv.close()
         let pd = JSONDocument()

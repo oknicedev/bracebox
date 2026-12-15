@@ -1,8 +1,9 @@
 import AppKit
+import AVFoundation
 
 /// Developer commands, run as `BraceBox --bench <file>` etc. Not shown in the app.
 enum CLI {
-    static let commands: Set<String> = ["--bench", "--diff", "--snapshot", "--check", "--selftest", "--textbench", "--liveshot", "--inspect", "--lint", "--scte35", "--templates", "--decode", "--segment", "--align", "--dashplay"]
+    static let commands: Set<String> = ["--bench", "--diff", "--snapshot", "--check", "--selftest", "--textbench", "--liveshot", "--inspect", "--lint", "--scte35", "--templates", "--decode", "--segment", "--align", "--dashplay", "--hlsplay", "--thumbs"]
 
     static func run(_ args: [String]) -> Int32 {
         switch args.first {
@@ -33,10 +34,14 @@ enum CLI {
             return 0
         case "--segment" where args.count >= 2:   // what Stream › Inspect Segment shows
             return segment(Array(args.dropFirst()))
-        case "--align" where args.count >= 2:     // what Stream › HLS › Check Rendition Alignment shows
+        case "--align" where args.count >= 2:     // what Stream › Check Rendition Alignment shows
             return align(args[1])
         case "--dashplay" where args.count >= 2:   // plays an MPD in the inline DASH player for a while
             return MainActor.assumeIsolated { dashPlay(Array(args.dropFirst())) }
+        case "--thumbs" where args.count >= 2:     // the thumbnails the inspector shows (PNGs into --out dir)
+            return thumbs(Array(args.dropFirst()))
+        case "--hlsplay" where args.count >= 2:    // plays a playlist in the HLS preview for a while
+            return MainActor.assumeIsolated { hlsPlay(Array(args.dropFirst())) }
         case "--scte35" where args.count >= 2:
             let d = SCTE35(text: args[1])
             print(d.report)
@@ -138,6 +143,87 @@ enum CLI {
         return ok ? 0 : 1
     }
 
+    /// `--thumbs <m3u8|mpd> [--out dir]`: where the thumbnails come from and each one decoded.
+    static func thumbs(_ args: [String]) -> Int32 {
+        func value(_ flag: String) -> String? { args.firstIndex(of: flag).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
+        let url = urlArg(args[0])
+        guard let text = wait({ try? await Remote.fetch(url) }).map({ String(decoding: $0.0, as: UTF8.self) }) else { print("can't read \(url)"); return 1 }
+        let src: ThumbSource? = wait {
+            if text.contains("<MPD") { var p = DASHPlan.build(text, base: url); await p.resolveIndexes(); return ThumbnailSources.dash(p) }
+            return try? await ThumbnailSources.hls(text, base: url)
+        } ?? nil
+        guard let src else { print("no thumbnails"); return 1 }
+        print("\(src.label) · \(src.items.count) thumbnails" + (src.declared.map { " · declared \($0.width)×\($0.height)" } ?? ""))
+        if let n = src.note { print("  " + n) }
+        let out = value("--out").map { URL(fileURLWithPath: $0) }
+        if let out { try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true) }
+        var failed = 0
+        let results: [Result<KeyframeDecoder.Picture, KeyframeDecoder.ThumbError>] = wait {
+            var cache: [String: [UInt8]] = [:]
+            var r: [Result<KeyframeDecoder.Picture, KeyframeDecoder.ThumbError>] = []
+            for it in src.items { r.append(await KeyframeDecoder.picture(it, initCache: &cache)) }
+            return r
+        } ?? []
+        for (i, (it, res)) in zip(src.items, results).enumerated() {
+            switch res {
+            case .success(let p):
+                print(String(format: "  %3d  %@  %4d×%-4d  %@  %@", i, StreamKit.clock(it.time), p.image.width, p.image.height, p.keyframe ? "key " : "NOT KEY", p.codec))
+                if let out, let dest = CGImageDestinationCreateWithURL(out.appendingPathComponent(String(format: "thumb-%03d.png", i)) as CFURL, "public.png" as CFString, 1, nil) {
+                    CGImageDestinationAddImage(dest, p.image, nil); CGImageDestinationFinalize(dest)
+                }
+            case .failure(let e):
+                failed += 1
+                print(String(format: "  %3d  %@  ✗ %@", i, StreamKit.clock(it.time), e.message))
+            }
+        }
+        return failed == 0 ? 0 : 1
+    }
+
+    /// `--hlsplay <m3u8 file|url> [--seconds n] [--text name] [--rate r]`: plays it in the HLS preview
+    /// (AVPlayer), offscreen, and prints time, subtitle options and the cue showing every second.
+    @MainActor
+    static func hlsPlay(_ args: [String]) -> Int32 {
+        func value(_ flag: String) -> String? { args.firstIndex(of: flag).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
+        NSApplication.shared.setActivationPolicy(.accessory)
+        var url = urlArg(args[0])
+        if url.isFileURL, let served = LocalServer.shared.url(for: url, root: url.deletingLastPathComponent()) { url = served }
+        let card = PlayerCard()
+        let w = NSWindow(contentRect: NSRect(x: -3000, y: 0, width: 420, height: 420), styleMask: [.borderless], backing: .buffered, defer: false)
+        card.frame = NSRect(x: 0, y: 0, width: 420, height: 420)
+        w.contentView?.addSubview(card)
+        w.orderFrontRegardless()
+        card.play(url, label: url.lastPathComponent)
+        card.layoutContent()
+        let seconds = value("--seconds").flatMap(Double.init) ?? 6
+        var maxTime = 0.0, picked = false, listed = false, seeked = false
+        let t0 = Date()
+        while Date().timeIntervalSince(t0) < seconds {
+            RunLoop.main.run(until: Date().addingTimeInterval(1))
+            guard let item = card.player?.currentItem else { break }
+            let t = item.currentTime().seconds
+            maxTime = max(maxTime, t.isNaN ? 0 : t)
+            if !listed, card.subsPopup.numberOfItems > 1 {
+                listed = true
+                print("  subtitles: " + card.subsPopup.itemTitles.dropFirst().joined(separator: ", "))
+            }
+            if let m = value("--text"), !picked, card.subsPopup.numberOfItems > 1 { picked = true; card.selectSubtitle(m) }
+            if let st = value("--seek").flatMap(Double.init), !seeked, t > 0.5 {
+                seeked = true
+                card.player?.seek(to: CMTime(seconds: st, preferredTimescale: 600)); print("  seek to \(st)"); continue
+            }
+            if let r = value("--rate").flatMap(Float.init), t > 0.5, card.player?.rate != r, seeked || value("--seek") == nil {
+                card.player?.rate = r
+                if let item = card.player?.currentItem { print("  rate \(r) · fast-forward \(item.canPlayFastForward) · fast reverse \(item.canPlayFastReverse) · reverse \(item.canPlayReverse)") }
+            }
+            print(String(format: "  %4.1fs  t=%.2f  rate=%.0f  %@", Date().timeIntervalSince(t0), t.isNaN ? 0 : t, card.player?.rate ?? 0,
+                         card.selectedSubtitle.map { "\($0): " + (card.currentCue.isEmpty ? "—" : card.currentCue.replacingOccurrences(of: "\n", with: " / ")) } ?? ""))
+            if item.status == .failed { print("  failed: \(item.error?.localizedDescription ?? "?") \((item.error as NSError?)?.userInfo ?? [:])"); break }
+            if args.contains("--debug") { print("   status \(item.status.rawValue) errors: " + (item.errorLog()?.events.map { "\($0.errorStatusCode) \($0.errorComment ?? "")" }.joined(separator: "; ") ?? "")) }
+        }
+        print(maxTime > 0.5 ? "played to \(String(format: "%.2f", maxTime)) s" : "didn't play")
+        return maxTime > 0.5 ? 0 : 1
+    }
+
     /// `--dashplay <mpd file|url> [--seconds n] [--seek t] [--level n]`: plays it in the inline
     /// player, offscreen, and prints the player's state every second (exit 1 if it never plays).
     @MainActor
@@ -168,7 +254,7 @@ enum CLI {
         card.play(plan, label: url.lastPathComponent)
         let seconds = value("--seconds").flatMap(Double.init) ?? 6
         var maxTime = 0.0
-        var seeked = false
+        var seeked = false, textOn = false, rated = false
         let t0 = Date()
         while Date().timeIntervalSince(t0) < seconds {
             RunLoop.main.run(until: Date().addingTimeInterval(1))
@@ -181,7 +267,10 @@ enum CLI {
             maxTime = max(maxTime, time)
             print(String(format: "  %4.1fs  t=%.2f  ahead=%.1f  %@×%@  rep=%@  net=%.0f kbps  ready=%@  paused=%@", Date().timeIntervalSince(t0), time, s["ahead"] as? Double ?? 0,
                          "\(s["width"] ?? 0)", "\(s["height"] ?? 0)", "\(s["rep"] ?? "-")", (s["throughput"] as? Double ?? 0) / 1000, "\(s["readyState"] ?? "?")", "\(s["paused"] ?? "?")"))
+            if let cue = s["cue"] as? String, let key = s["text"] as? String, !key.isEmpty { print("         \(key): \(cue.isEmpty ? "—" : cue.replacingOccurrences(of: "\n", with: " / "))") }
             if let l = value("--level"), time > 0, Date().timeIntervalSince(t0) < 1.5 { card.web.evaluateJavaScript("level = \(l)") }
+            if let m = value("--text"), !textOn, time > 0 { textOn = true; card.selectText(m) }
+            if let r = value("--rate").flatMap(Float.init), !rated, time > 1 { rated = true; card.trick(r); print("  rate \(r)") }
             if let t = value("--seek").flatMap(Double.init), !seeked, time > 1 {
                 seeked = true
                 card.web.evaluateJavaScript("v.currentTime = \(t)")

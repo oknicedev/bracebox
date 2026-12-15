@@ -4,8 +4,15 @@ import AVKit
 /// The preview player: plays the playlist being edited (edits included), a variant, an audio
 /// rendition or an ad's media file, and shows what the player is really doing: the variant it
 /// chose, indicated vs. observed bitrate, buffer, stalls and the errors from its error log.
-final class PlayerCard: InspectorCard {
+final class PlayerCard: InspectorCard, AVPlayerItemLegibleOutputPushDelegate {
     let playerView = AVPlayerView()
+    /// Subtitles and closed captions the playlist offers (AVFoundation renders them).
+    let subsPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    private var legibleGroup: AVMediaSelectionGroup?
+    private var legibleOutput: AVPlayerItemLegibleOutput?
+    /// What the selected subtitle or caption track shows now.
+    private(set) var currentCue = ""
+    var selectedSubtitle: String? { subsPopup.indexOfSelectedItem > 0 ? subsPopup.titleOfSelectedItem : nil }
     let statsLabel = NSTextField(wrappingLabelWithString: "")
     let playButton = NSButton(title: "Play", target: nil, action: nil)
     let stopButton = NSButton(title: "Stop", target: nil, action: nil)
@@ -39,7 +46,13 @@ final class PlayerCard: InspectorCard {
         playButton.imagePosition = .imageLeading
         playButton.toolTip = "Play the text as it is now, edits included (⌥⌘P)"
         stopButton.action = #selector(stop)
-        for v in [playerView, statsLabel, playButton, stopButton] as [NSView] { addSubview(v) }
+        subsPopup.controlSize = .small
+        subsPopup.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        subsPopup.target = self
+        subsPopup.action = #selector(pickSubtitle)
+        subsPopup.toolTip = "Subtitles and closed captions in the playlist"
+        subsPopup.isHidden = true
+        for v in [playerView, statsLabel, playButton, stopButton, subsPopup] as [NSView] { addSubview(v) }
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -50,7 +63,7 @@ final class PlayerCard: InspectorCard {
         drawTitle(&y, width, drawing: drawing, trailing: player == nil ? nil : "playing")
         let w = width - 2 * Self.pad
         y += w * 9 / 16 + 8
-        y += text(str(sourceLabel, IC.font(11.5, .medium), IC.fg), x: Self.pad, y: y, width: w - 130, drawing: drawing, maxLines: 2)
+        y += text(str(sourceLabel, IC.font(11.5, .medium), IC.fg), x: Self.pad, y: y, width: w - 130 - (subsPopup.isHidden ? 0 : subsPopup.frame.width + 6), drawing: drawing, maxLines: 2)
         y += 4
         statsLabel.preferredMaxLayoutWidth = w
         let s = statsLabel.stringValue.isEmpty ? hint : statsLabel.stringValue
@@ -65,6 +78,9 @@ final class PlayerCard: InspectorCard {
         stopButton.sizeToFit(); playButton.sizeToFit()
         stopButton.frame.origin = NSPoint(x: bounds.width - Self.pad - stopButton.frame.width, y: by)
         playButton.frame.origin = NSPoint(x: stopButton.frame.minX - playButton.frame.width - 4, y: by)
+        subsPopup.sizeToFit()
+        let pw = min(subsPopup.frame.width, max(80, playButton.frame.minX - Self.pad - 8 - 120))
+        subsPopup.frame = NSRect(x: playButton.frame.minX - pw - 6, y: by - 1, width: pw, height: subsPopup.frame.height)
         stopButton.isEnabled = player != nil
         let sy = bounds.height - 10 - statsHeight
         statsLabel.frame = NSRect(x: Self.pad, y: sy, width: w, height: statsHeight)
@@ -81,17 +97,69 @@ final class PlayerCard: InspectorCard {
         playerView.player = p
         sourceLabel = label
         itemObservation = item.observe(\.status) { [weak self] it, _ in
-            DispatchQueue.main.async { if it.status == .failed { self?.updateStats() } }
+            DispatchQueue.main.async {
+                if it.status == .failed { self?.updateStats() }
+                if it.status == .readyToPlay { self?.loadSubtitles(it) }
+            }
         }
+        let out = AVPlayerItemLegibleOutput()
+        out.setDelegate(self, queue: .main)
+        item.add(out)
+        legibleOutput = out
         p.play()
         statsTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.updateStats() }
         updateStats()
         inspector?.relayout()
     }
 
+    private func loadSubtitles(_ item: AVPlayerItem) {
+        Task { @MainActor [weak self] in
+            guard let group = try? await item.asset.loadMediaSelectionGroup(for: .legible), let self, self.player?.currentItem === item else { return }
+            self.legibleGroup = group
+            self.subsPopup.removeAllItems()
+            self.subsPopup.addItem(withTitle: "Subtitles off")
+            for o in group.options {
+                var name = o.displayName
+                if o.mediaType == .closedCaption { name += " · CEA-608" }
+                if o.hasMediaCharacteristic(.containsOnlyForcedSubtitles) { name += " · forced" }
+                if o.hasMediaCharacteristic(.describesMusicAndSoundForAccessibility) && o.mediaType != .closedCaption { name += " · SDH" }
+                self.subsPopup.addItem(withTitle: name)
+            }
+            if let sel = item.currentMediaSelection.selectedMediaOption(in: group), let i = group.options.firstIndex(of: sel) { self.subsPopup.selectItem(at: i + 1) }
+            else { self.subsPopup.selectItem(at: 0) }
+            self.subsPopup.isHidden = group.options.isEmpty
+            self.needsLayout = true
+            self.inspector?.relayout()
+        }
+    }
+
+    @objc func pickSubtitle() {
+        guard let item = player?.currentItem, let group = legibleGroup else { return }
+        let i = subsPopup.indexOfSelectedItem
+        item.select(i > 0 && i - 1 < group.options.count ? group.options[i - 1] : nil, in: group)
+        currentCue = ""
+        updateStats()
+    }
+
+    /// Shows the first subtitle or caption option whose name contains `match` ("" turns them off).
+    func selectSubtitle(_ match: String) {
+        guard subsPopup.numberOfItems > 1 else { return }
+        let i = match.isEmpty ? 0 : (1..<subsPopup.numberOfItems).first { subsPopup.item(at: $0)?.title.localizedCaseInsensitiveContains(match) == true } ?? 0
+        subsPopup.selectItem(at: i)
+        pickSubtitle()
+    }
+
+    func legibleOutput(_ output: AVPlayerItemLegibleOutput, didOutputAttributedStrings strings: [NSAttributedString], nativeSampleBuffers: [Any], forItemTime itemTime: CMTime) {
+        currentCue = strings.map(\.string).joined(separator: " | ")
+    }
+
     @objc func stop() {
         statsTimer?.invalidate(); statsTimer = nil
         itemObservation = nil
+        if let o = legibleOutput { player?.currentItem?.remove(o) }
+        legibleOutput = nil; legibleGroup = nil; currentCue = ""
+        subsPopup.isHidden = true
+        subsPopup.removeAllItems()
         player?.pause()
         player = nil
         playerView.player = nil
@@ -131,6 +199,9 @@ final class PlayerCard: InspectorCard {
             }
             if let server = ev.serverAddress { lines.append("server " + server) }
         }
+        if let name = selectedSubtitle {
+            lines.append("subtitles " + name + (currentCue.isEmpty ? "" : " · “" + currentCue.replacingOccurrences(of: "\n", with: " / ") + "”"))
+        }
         if let errs = item.errorLog()?.events, !errs.isEmpty {
             for e in errs.suffix(3) {
                 lines.append("⚠︎ \(e.errorStatusCode) \(e.errorDomain)" + (e.errorComment.map { ": \($0)" } ?? "") + (e.uri.map { " — \($0)" } ?? ""))
@@ -168,6 +239,8 @@ final class StreamInspector: NSView {
         return d
     }
     let stageCard = CaptionStageCard()
+    /// Thumbnails and trick play: kept while the document is re-analysed, so decoding isn't redone.
+    let thumbsCard = ThumbnailsCard()
     private var header: HeaderCard?
     private let empty = NSStackView()
     var cursorLine: Int? { didSet { if cursorLine != oldValue { (toolCards + cards).forEach { $0.needsDisplay = true } } } }
@@ -244,13 +317,14 @@ final class StreamInspector: NSView {
     /// Shows a report (nil: the empty state). `extra` cards (the HTTP response) go after the problems.
     func show(_ report: StreamReport?, extra: [InspectorCard], live: String?, liveActive: Bool) {
         self.report = report
-        for c in cards where c !== playerCard && c !== stageCard && c !== dashCardIfMade { c.removeFromSuperview() }
+        for c in cards where c !== playerCard && c !== stageCard && c !== dashCardIfMade && c !== thumbsCard { c.removeFromSuperview() }
         cards = []
         empty.removeFromSuperview()
         guard let r = report else {
             playerCard.removeFromSuperview()
             stageCard.removeFromSuperview()
             if let d = dashCardIfMade, d.superview != nil { d.stop(); d.removeFromSuperview() }
+            thumbsCard.removeFromSuperview()
             if toolCards.isEmpty { content.addSubview(empty) }
             relayout()
             return
@@ -279,6 +353,7 @@ final class StreamInspector: NSView {
         if !r.cards.contains(where: { if case .player = $0 { return true }; return false }) { playerCard.removeFromSuperview() }
         if !r.cards.contains(where: { if case .stage = $0 { return true }; return false }) { stageCard.removeFromSuperview() }
         if let d = dashCardIfMade, !cards.contains(where: { $0 === d }), d.superview != nil { d.stop(); d.removeFromSuperview() }
+        if !cards.contains(where: { $0 === thumbsCard }) { thumbsCard.removeFromSuperview() }
         for c in cards {
             c.inspector = self
             if c.superview !== content { content.addSubview(c) }

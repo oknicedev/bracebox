@@ -15,11 +15,15 @@ final class DASHPlayerCard: InspectorCard, WKScriptMessageHandler {
     var onPlayDocument: (() -> Void)?
     var onReference: (() -> Void)? { didSet { referenceButton.isHidden = onReference == nil } }
     private(set) var playing = false
+    /// The page's time and rate, from its last stats message.
+    private(set) var time: Double = 0
+    private(set) var rate: Double = 1
     private var ready = false
     private var pending: String?
     private var lastStats = ""
     var onNeedMore: (() -> Void)?
     var onError: ((String) -> Void)?
+    let text = DASHTextFeeder()
 
     init() {
         super.init(title: "Preview (DASH)")
@@ -42,6 +46,11 @@ final class DASHPlayerCard: InspectorCard, WKScriptMessageHandler {
         referenceButton.toolTip = "Open this MPD in the DASH-IF reference player (dash.js) in your browser"
         referenceButton.isHidden = true
         for v in [web!, playButton, stopButton, referenceButton] as [NSView] { addSubview(v) }
+        text.send = { [weak self] key, cues in
+            guard let self, self.playing, let d = try? JSONSerialization.data(withJSONObject: cues.map(\.json)),
+                  let k = try? JSONSerialization.data(withJSONObject: [key]) else { return }
+            self.web.evaluateJavaScript("bb.cues(\(String(decoding: k, as: UTF8.self))[0], \(String(decoding: d, as: UTF8.self)))")
+        }
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -77,6 +86,8 @@ final class DASHPlayerCard: InspectorCard, WKScriptMessageHandler {
     /// Plays a plan (from DASHPlan.json).
     func play(_ plan: DASHPlan, label: String) {
         loader.reset()
+        text.reset()
+        text.plan = plan
         let json = plan.playerJSON(register: loader.register)
         let js = "bb.load(\(json))"
         playing = true
@@ -89,6 +100,7 @@ final class DASHPlayerCard: InspectorCard, WKScriptMessageHandler {
     /// New segments for a live stream (the MPD refetched or the live edge moved on).
     func update(_ plan: DASHPlan) {
         guard playing else { return }
+        text.plan = plan
         web.evaluateJavaScript("bb.update(\(plan.playerJSON(register: loader.register)))")
     }
 
@@ -96,9 +108,19 @@ final class DASHPlayerCard: InspectorCard, WKScriptMessageHandler {
         web.evaluateJavaScript("bb.stop()")
         loader.reset()
         playing = false
+        time = 0; rate = 1
         sourceLabel = "Nothing playing"
         needsLayout = true
         inspector?.relayout()
+    }
+
+    func seek(_ t: Double) { time = t; web.evaluateJavaScript("v.currentTime = \(t)") }
+    func trick(_ r: Float) { rate = Double(r); web.evaluateJavaScript("bb.trick(\(r))") }
+
+    /// Shows the first text track whose label or key contains `match` ("" for off), for tests.
+    func selectText(_ match: String) {
+        let k = try? JSONSerialization.data(withJSONObject: [match])
+        web.evaluateJavaScript("bb.selectText(\(String(decoding: k ?? Data("[\"\"]".utf8), as: UTF8.self))[0])")
     }
 
     /// The player's state (time, buffer, Representation, errors), for tests.
@@ -113,6 +135,10 @@ final class DASHPlayerCard: InspectorCard, WKScriptMessageHandler {
             ready = true
             if let js = pending { pending = nil; web.evaluateJavaScript(js) }
         case "needMore": onNeedMore?()
+        case "stats":
+            if let t = body["time"] as? Double { time = t }
+            if let r = body["rate"] as? Double { rate = r }
+        case "textNeed": if let k = body["key"] as? String, let t = body["t"] as? Double { text.need(k, at: t) }
         case "error": if let m = body["message"] as? String { onError?(m) }
         default: break
         }
@@ -201,7 +227,8 @@ extension DASHPlan {
             if let d = p.duration { po["duration"] = d }
             periodsOut.append(po)
         }
-        var out: [String: Any] = ["dynamic": dynamic, "periods": periodsOut, "protected": anyProtected]
+        var out: [String: Any] = ["dynamic": dynamic, "periods": periodsOut, "protected": anyProtected,
+                                  "text": DASHTextFeeder.tracks(of: self).map { ["key": $0.key, "kind": $0.kind, "lang": $0.lang ?? "", "label": $0.label] }]
         if let d = duration ?? periods.last.flatMap({ p in p.duration.map { p.start + $0 } }) { out["duration"] = d }
         if dynamic {
             // Start a few segments behind the newest one every video Representation has.

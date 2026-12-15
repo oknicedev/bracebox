@@ -13,6 +13,9 @@ struct SegmentContext {
     var manifestKIDs: [String] = []
     var independentSegments = false
     var encryptedInManifest = false
+    /// The manifest declares in-band captions (HLS CLOSED-CAPTIONS, DASH cea-608/708 Accessibility).
+    var closedCaptionsDeclared = false
+    var captionsKnown = false            // the document is where they'd be declared (an MPD, a master playlist)
 
     /// Reads the context of a segment reference on `line` of a playlist or manifest.
     static func from(_ ns: NSString, syntax: Syntax?, line: Int, segmentURL: URL, base: URL?, links: [StreamLink]) -> SegmentContext {
@@ -20,6 +23,8 @@ struct SegmentContext {
         let text = ns as String
         c.manifestCodecs = matches(text, "(?i)\\bcodecs=\"([^\"]+)\"").flatMap { $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } }
         c.manifestKIDs = (matches(text, "(?i)default_KID=\"([0-9a-f-]{32,36})\"") + matches(text, "(?i)KEYID=0x([0-9a-f]{32})")).map(normalKID)
+        c.captionsKnown = syntax == .dash
+        c.closedCaptionsDeclared = text.contains("cea-608") || text.contains("cea-708") || text.contains("TYPE=CLOSED-CAPTIONS")
         c.encryptedInManifest = text.contains("ContentProtection") || text.range(of: "#EXT-X-(SESSION-)?KEY:METHOD=(?!NONE)", options: .regularExpression) != nil
         if syntax == .m3u8 {
             let L = TextLines(ns)
@@ -160,6 +165,7 @@ enum SegmentProbe {
             let base0 = c.range?.lowerBound ?? 0
             dump += m.boxes.map { String(repeating: "  ", count: $0.depth) + "\($0.type)  \($0.size) bytes @\($0.offset + base0)" + ($0.detail.isEmpty ? "" : "  " + $0.detail) }.joined(separator: "\n")
             for e in m.events { dump += "\n\nemsg \(e.scheme) \(e.value) id \(e.id)\n" + eventText(e) }
+            for f in CaptionExtract.fromMP4(m, bytes: bytes) { captionCards(f, context: c, line: line, into: &r, dump: &dump) }
         } else if TSInfo.looksLike(bytes) {
             let t = TSInfo.parse(bytes)
             tsReport(t, context: c, line: line, facts: facts, into: &r)
@@ -168,9 +174,27 @@ enum SegmentProbe {
                     + (s.firstPTS.map { String(format: "  PTS %.3f", Double($0) / 90_000) } ?? "") + (s.duration.map { String(format: "  %.3f s", $0) } ?? "") + "\n"
             }
             for e in t.events { dump += "\n\(e.kind)" + (e.pts.map { String(format: " @%.3f", Double($0) / 90_000) } ?? "") + "\n" + e.detail + "\n" }
+            if let f = CaptionExtract.fromTS(bytes) { captionCards(f, context: c, line: line, into: &r, dump: &dump) }
         } else if bytes.count >= 3, bytes[0] == 0x49, bytes[1] == 0x44, bytes[2] == 0x33 || (bytes.count >= 2 && bytes[0] == 0xFF && bytes[1] & 0xF0 == 0xF0) {
             packedAudioReport(bytes, context: c, line: line, facts: facts, into: &r)
             dump += r.cards.compactMap { if case .facts(_, let f) = $0 { return f.map { "\($0.label): \($0.value)" }.joined(separator: "\n") }; return nil }.joined(separator: "\n\n")
+        } else if bytes.count < 4 << 20, let text = String(bytes: bytes, encoding: .utf8), let f = CaptionExtract.fromText(text) {
+            r.title = f.format + (c.expectedDuration != nil ? " segment" : " file")
+            var tf = facts
+            tf.append(.init(label: "Cues", value: "\(f.cues.count)"))
+            if let first = f.cues.map(\.start).min(), let last = f.cues.map(\.end).max() {
+                tf.append(.init(label: "Cue times", value: StreamKit.clock(first) + " – " + StreamKit.clock(last)))
+            }
+            if let map = f.timestampMap {
+                tf.append(.init(label: "Timestamp map", value: map.replacingOccurrences(of: "X-TIMESTAMP-MAP=", with: "")))
+                if let off = CaptionExtract.timestampOffset(map) { tf.append(.init(label: "Media time", value: String(format: "cue time %+.3f s", off))) }
+            } else if f.format == "WebVTT" && c.expectedDuration != nil {
+                r.problems.append(StreamProblem(severity: .info, line: line, message: "No X-TIMESTAMP-MAP: players take cue time 0 as media time 0. Segments cut from MPEG-TS need it to line up with the video's PTS.", range: nil))
+            }
+            r.cards.append(.facts("Segment", tf))
+            if f.cues.isEmpty { r.problems.append(StreamProblem(severity: .info, line: line, message: "No cues: nothing to show during this segment (normal for a quiet stretch).", range: nil)) }
+            captionCards(f, context: c, line: line, into: &r, dump: &dump, facts: false)
+            r.subtitle = "\(f.cues.count) cue\(f.cues.count == 1 ? "" : "s")"
         } else {
             r.title = "Unrecognised data"
             r.cards = [.facts("Segment", facts), .note("Bytes", Remote.hexDump(Data(bytes.prefix(256))))]
@@ -435,6 +459,41 @@ enum SegmentProbe {
     }
 
     // MARK: Shared checks
+
+    /// The cues decoded from a segment, as a table, with the checks they allow.
+    private static func captionCards(_ f: CaptionExtract.Found, context c: SegmentContext, line: Int, into r: inout StreamReport, dump: inout String, facts: Bool = true) {
+        let offset = f.timestampMap.flatMap(CaptionExtract.timestampOffset) ?? 0
+        let multiChannel = Set(f.cues.compactMap(\.channel)).count > 1 || f.format.hasPrefix("CEA")
+        let rows = f.cues.prefix(500).map { q -> StreamReport.Row in
+            var cells = [StreamKit.clock(q.start + offset), StreamKit.clock(q.end + offset), q.text.replacingOccurrences(of: "\n", with: " / ")]
+            if multiChannel { cells.insert(q.channel ?? "", at: 0) }
+            var detail = q.text
+            if let s = q.settings { detail += "\n\nsettings: " + s }
+            if let row = q.row { detail += "\n\nrow \(row + 1) of 15" }
+            return StreamReport.Row(cells: cells, line: nil, tone: q.channel == nil || q.channel == "CC1" ? .neutral : .accent, detail: detail)
+        }
+        let channels = Array(Set(f.cues.compactMap(\.channel))).sorted()
+        var note = f.notes
+        if f.format.hasPrefix("CEA") {
+            note.insert(f.cues.isEmpty ? "Caption data is present but nothing is put on screen in this segment" : "Decoded from the SEI of each frame (ATSC A/53 GA94), in presentation order", at: 0)
+            r.badges.append(.init(text: channels.isEmpty ? "CEA-608" : channels.joined(separator: " "), tone: .accent))
+            if f.cea708Packets > 0 { r.badges.append(.init(text: "CEA-708", tone: .accent)) }
+            // The manifest should say the captions are there.
+            if c.captionsKnown, !c.closedCaptionsDeclared {
+                r.problems.append(StreamProblem(severity: .warning, line: line, message: "The video carries \(channels.isEmpty ? "CEA-608" : channels.joined(separator: ", ")) captions the manifest doesn't declare (HLS: an EXT-X-MEDIA TYPE=CLOSED-CAPTIONS rendition; DASH: an Accessibility descriptor): players won't offer them", range: nil))
+            }
+        } else if facts {
+            r.badges.append(.init(text: f.format, tone: .accent))
+        }
+        if offset != 0 { note.append(String(format: "Times include X-TIMESTAMP-MAP's %+.3f s", offset)) }
+        r.cards.append(.table(title: (f.format.hasPrefix("CEA") ? "Captions (CEA-608)" : "Cues") + (f.trackID.map { " · track \($0)" } ?? ""),
+                              columns: multiChannel ? ["Ch", "Start", "End", "Text"] : ["Start", "End", "Text"], rows: Array(rows),
+                              note: note.isEmpty ? nil : note.joined(separator: ". ") + "."))
+        dump += "\n\n\(f.format)" + (f.trackID.map { " (track \($0))" } ?? "") + ": \(f.cues.count) cue\(f.cues.count == 1 ? "" : "s")\n"
+        for q in f.cues.prefix(2000) {
+            dump += (q.channel.map { "[\($0)] " } ?? "") + StreamKit.clock(q.start + offset) + " --> " + StreamKit.clock(q.end + offset) + (q.settings.map { " " + $0 } ?? "") + "\n" + q.text + "\n\n"
+        }
+    }
 
     private static func durationChecks(_ d: Double, kind: StreamKit.Media, _ c: SegmentContext, line: Int, into r: inout StreamReport) {
         if let e = c.expectedDuration {

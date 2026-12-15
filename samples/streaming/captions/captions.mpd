@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Subtitles, captions and thumbnails in DASH, all local. ⌥⌘P plays it inline with a subtitles
+     menu: WebVTT in fMP4 (English), TTML in fMP4 (Spanish), an SDH sidecar file, and the
+     CEA-608 captions in the video (CC1, CC3). The image AdaptationSet gives the thumbnails. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT12S" minBufferTime="PT2S"
+     profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <Period id="1" start="PT0S">
+    <AdaptationSet contentType="video" mimeType="video/mp4" segmentAlignment="true" startWithSAP="1">
+      <Accessibility schemeIdUri="urn:scte:dash:cc:cea-608:2015" value="CC1=eng;CC3=eng"/>
+      <SegmentTemplate timescale="1000" duration="2000" startNumber="1" initialization="video-init.mp4" media="video-$Number$.m4s"/>
+      <Representation id="video" codecs="avc1.64000b" bandwidth="140000" width="160" height="90" frameRate="30"/>
+    </AdaptationSet>
+    <AdaptationSet contentType="text" mimeType="application/mp4" codecs="wvtt" lang="en">
+      <Role schemeIdUri="urn:mpeg:dash:role:2011" value="subtitle"/>
+      <SegmentTemplate timescale="1000" duration="2000" startNumber="1" initialization="wvtt-en-init.mp4" media="wvtt-en-$Number$.m4s"/>
+      <Representation id="subs-en" bandwidth="1000"/>
+    </AdaptationSet>
+    <AdaptationSet contentType="text" mimeType="application/mp4" codecs="stpp.ttml.im1t" lang="es">
+      <Role schemeIdUri="urn:mpeg:dash:role:2011" value="subtitle"/>
+      <SegmentTemplate timescale="1000" duration="2000" startNumber="1" initialization="ttml-es-init.mp4" media="ttml-es-$Number$.m4s"/>
+      <Representation id="subs-es" bandwidth="1000"/>
+    </AdaptationSet>
+    <AdaptationSet contentType="text" mimeType="text/vtt" lang="en">
+      <Role schemeIdUri="urn:mpeg:dash:role:2011" value="caption"/>
+      <Label>English SDH</Label>
+      <Representation id="sdh-en" bandwidth="500">
+        <BaseURL>sdh-en.vtt</BaseURL>
+      </Representation>
+    </AdaptationSet>
+    <AdaptationSet contentType="image" mimeType="image/jpeg">
+      <SegmentTemplate media="tiles.jpg" duration="12" startNumber="1"/>
+      <Representation id="thumbnails" bandwidth="28000" width="640" height="270">
+        <EssentialProperty schemeIdUri="http://dashif.org/thumbnail_tile" value="4x3"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
