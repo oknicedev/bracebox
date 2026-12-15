@@ -2,7 +2,7 @@ import AppKit
 
 /// Developer commands, run as `BraceBox --bench <file>` etc. Not shown in the app.
 enum CLI {
-    static let commands: Set<String> = ["--bench", "--diff", "--snapshot", "--check", "--selftest", "--textbench", "--liveshot", "--inspect", "--lint", "--scte35", "--templates", "--decode"]
+    static let commands: Set<String> = ["--bench", "--diff", "--snapshot", "--check", "--selftest", "--textbench", "--liveshot", "--inspect", "--lint", "--scte35", "--templates", "--decode", "--segment", "--align"]
 
     static func run(_ args: [String]) -> Int32 {
         switch args.first {
@@ -31,6 +31,10 @@ enum CLI {
             }
             print("wrote \(StreamTemplates.all.count) templates to \(dir.path)")
             return 0
+        case "--segment" where args.count >= 2:   // what Stream › Inspect Segment shows
+            return segment(Array(args.dropFirst()))
+        case "--align" where args.count >= 2:     // what Stream › HLS › Check Rendition Alignment shows
+            return align(args[1])
         case "--scte35" where args.count >= 2:
             let d = SCTE35(text: args[1])
             print(d.report)
@@ -57,7 +61,9 @@ enum CLI {
             print("\(url.lastPathComponent) — \(r.title)" + (r.subtitle.isEmpty ? "" : " · \(r.subtitle)"))
             if full {
                 if !r.badges.isEmpty { print("  [" + r.badges.map(\.text).joined(separator: "] [") + "]") }
-                for card in r.cards { printCard(card) }
+                var out: [String] = []
+                for card in r.cards { printCard(card, &out) }
+                out.forEach { print($0) }
                 if let cues = r.cues { print("  cues: \(cues.count)") }
                 print("  links: \(r.links.count)" + (r.links.isEmpty ? "" : " — e.g. " + r.links.prefix(3).map(\.raw).joined(separator: ", ")))
             }
@@ -70,32 +76,113 @@ enum CLI {
         return failed ? 1 : 0
     }
 
-    private static func printCard(_ c: StreamReport.Card) {
+    /// A file path or an http(s) URL.
+    static func urlArg(_ s: String) -> URL {
+        if s.hasPrefix("http://") || s.hasPrefix("https://"), let u = URL(string: s) { return u }
+        return URL(fileURLWithPath: s)
+    }
+
+    /// Runs async work from the (synchronous) command line.
+    static func wait<T>(_ work: @escaping @Sendable () async -> T) -> T {
+        let box = AsyncBox<T>()
+        let sem = DispatchSemaphore(value: 0)
+        Task.detached { box.value = await work(); sem.signal() }
+        sem.wait()
+        return box.value!
+    }
+
+    /// A report as text: what `--inspect` prints, and Open as Text shows.
+    static func describe(_ r: StreamReport, name: String) -> String {
+        var out = ["\(name) — \(r.title)" + (r.subtitle.isEmpty ? "" : " · \(r.subtitle)")]
+        if !r.badges.isEmpty { out.append("  [" + r.badges.map(\.text).joined(separator: "] [") + "]") }
+        for card in r.cards { printCard(card, &out) }
+        for p in r.problems {
+            let tag = p.severity == .error ? "error" : p.severity == .warning ? "warning" : "note"
+            out.append("  \(name):\(p.line + 1): \(tag): \(p.message)")
+        }
+        return out.joined(separator: "\n")
+    }
+
+    static func printReport(_ r: StreamReport, name: String) -> Bool {
+        print(describe(r, name: name))
+        return !r.problems.contains { $0.severity == .error }
+    }
+
+    /// `--segment <file|url> [--init <file|url>] [--expect secs] [--codecs a,b] [--dump]`, or
+    /// `--segment <playlist|manifest> --line n` to inspect the segment on that line in context.
+    static func segment(_ args: [String]) -> Int32 {
+        func value(_ flag: String) -> String? { args.firstIndex(of: flag).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
+        let target = urlArg(args[0])
+        var url = target
+        var ctx = SegmentContext()
+        if let l = value("--line").flatMap(Int.init) {
+            guard let data = try? Data(contentsOf: target) else { print("can't read \(target.path)"); return 1 }
+            let ns = String(decoding: data, as: UTF8.self) as NSString
+            guard let syntax = Syntax.detect(url: target, ByteStore(Array(data))), let r = StreamAnalyzer.report(for: ns, syntax: syntax) else { print("not a playlist or manifest"); return 1 }
+            let lines = TextLines(ns)
+            let onLine = l >= 1 && l <= lines.ranges.count ? r.links.filter { NSLocationInRange($0.range.location, lines.ranges[l - 1]) || $0.range.location == lines.ranges[l - 1].location } : []
+            guard let link = onLine.first(where: { !$0.raw.lowercased().contains("init") }) ?? onLine.first,
+                  let u = StreamKit.resolve(link.raw, base: target) else { print("no link on line \(l)"); return 1 }
+            url = u
+            ctx = SegmentContext.from(ns, syntax: syntax, line: l - 1, segmentURL: u, base: target, links: r.links)
+        }
+        if let i = value("--init") { ctx.initURL = urlArg(i) }
+        if let e = value("--expect").flatMap(Double.init) { ctx.expectedDuration = e }
+        if let c = value("--codecs") { ctx.manifestCodecs = c.split(separator: ",").map(String.init) }
+        let probeURL = url, probeCtx = ctx
+        let result = wait { await SegmentProbe.run(probeURL, context: probeCtx) }
+        let ok = printReport(result.report, name: result.name)
+        if args.contains("--dump") { print("\n" + result.dump) }
+        return ok ? 0 : 1
+    }
+
+    /// `--align <master playlist file|url>`.
+    static func align(_ arg: String) -> Int32 {
+        let url = urlArg(arg)
+        let r = wait { () -> StreamReport in
+            do {
+                let (data, _) = try await Remote.fetch(url)
+                return await RenditionAlignment.run(String(decoding: data, as: UTF8.self), base: url)
+            } catch {
+                var r = StreamReport(); r.title = "Couldn't fetch the master playlist"
+                r.problems = [StreamProblem(severity: .error, line: 0, message: error.localizedDescription, range: nil)]
+                return r
+            }
+        }
+        return printReport(r, name: url.lastPathComponent) ? 0 : 1
+    }
+
+    private static func printCard(_ c: StreamReport.Card, _ out: inout [String]) {
         switch c {
         case .facts(let t, let f):
-            print("  ▸ \(t)")
-            for x in f { print("      \(x.label): \(x.value)") }
+            out.append("  ▸ \(t)")
+            for x in f { out.append("      \(x.label): \(x.value)") }
         case .table(let t, let cols, let rows, _):
-            print("  ▸ \(t) (\(rows.count))")
-            print("      " + cols.joined(separator: " | "))
-            for r in rows.prefix(12) { print("      " + r.cells.joined(separator: " | ")) }
+            out.append("  ▸ \(t) (\(rows.count))")
+            out.append("      " + cols.joined(separator: " | "))
+            for r in rows.prefix(12) { out.append("      " + r.cells.joined(separator: " | ")) }
         case .ladder(let t, let rungs):
-            print("  ▸ \(t)")
-            for r in rungs { print("      \(r.label)  \(r.detail)") }
+            out.append("  ▸ \(t)")
+            for r in rungs { out.append("      \(r.label)  \(r.detail)") }
         case .segments(let t, let segs, let target):
-            print("  ▸ \(t): \(segs.count) segments, target \(target) s, \(segs.filter(\.inAd).count) in ads, \(segs.filter(\.discontinuity).count) discontinuities")
+            out.append("  ▸ \(t): \(segs.count) segments, target \(target) s, \(segs.filter(\.inAd).count) in ads, \(segs.filter(\.discontinuity).count) discontinuities")
         case .breaks(let t, let total, let b):
-            print("  ▸ \(t)" + (total.map { " (of \(StreamKit.humanDuration($0)))" } ?? ""))
-            for x in b { print("      \(x.position)  \(x.label)" + (x.duration.map { String(format: " · %.3f s", $0) } ?? "")) }
+            out.append("  ▸ \(t)" + (total.map { " (of \(StreamKit.humanDuration($0)))" } ?? ""))
+            for x in b { out.append("      \(x.position)  \(x.label)" + (x.duration.map { String(format: " · %.3f s", $0) } ?? "")) }
         case .tracking(let t, let d, let ev):
-            print("  ▸ \(t) (ad of \(d) s)")
-            for e in ev { print("      \(e.event) ×\(e.count)" + (e.at.map { String(format: " at %.2f s", $0) } ?? " on interaction")) }
+            out.append("  ▸ \(t) (ad of \(d) s)")
+            for e in ev { out.append("      \(e.event) ×\(e.count)" + (e.at.map { String(format: " at %.2f s", $0) } ?? " on interaction")) }
         case .scte(let t, let items):
-            print("  ▸ \(t)")
-            for i in items { print("      line \(i.line + 1): \(i.decoded.summary)") }
-        case .note(let t, let s): print("  ▸ \(t): \(s)")
-        case .stage: print("  ▸ caption preview")
-        case .player: print("  ▸ player")
+            out.append("  ▸ \(t)")
+            for i in items { out.append("      line \(i.line + 1): \(i.decoded.summary)") }
+        case .note(let t, let s): out.append("  ▸ \(t): \(s)")
+        case .lanes(let t, let lanes, let focus):
+            out.append("  ▸ \(t)" + (focus.map { "  (first mismatch at \(StreamKit.clock($0)))" } ?? ""))
+            for l in lanes {
+                out.append("      \(l.reference ? "◆" : l.bad.isEmpty ? "✓" : "✗") \(l.label)  \(l.detail)" + (l.bad.isEmpty ? "" : "  · \(l.bad.count) misaligned"))
+            }
+        case .stage: out.append("  ▸ caption preview")
+        case .player: out.append("  ▸ player")
         }
     }
 
@@ -297,3 +384,6 @@ enum CLI {
         } catch { print("error: \(error)"); return 1 }
     }
 }
+
+/// Carries an async result back to synchronous code (the CLI, self-tests).
+final class AsyncBox<T>: @unchecked Sendable { var value: T?; init() {} }

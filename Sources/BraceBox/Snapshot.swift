@@ -123,6 +123,12 @@ enum Snapshot {
                 if let q = value("--search") { wc.searchFor(q) }
         if let r = value("--replace") { wc.showReplace(nil); wc.replaceField.stringValue = r; wc.updateStatus() }
         if let n = value("--line").flatMap(Int.init) { _ = wc.goTo(line: n); wc.stream.selectionChanged(); wc.updateStatus() }
+        // --tool segment (the segment at --line) or --tool align: runs it and waits for the result.
+        if let tool = value("--tool") {
+            if tool == "align" { wc.stream.checkAlignment() } else { wc.stream.inspectSegmentAtCursor() }
+            let deadline = Date().addingTimeInterval(15)
+            while wc.stream.inspector.toolKind == nil && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        }
         if args.contains("--inspector") || wc.stream.inspectorShown {
             wc.split.adjustSubviews()
             w.contentView?.layoutSubtreeIfNeeded()

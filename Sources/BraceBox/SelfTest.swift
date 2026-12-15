@@ -462,6 +462,65 @@ enum SelfTest {
             check(r?.problems.contains { $0.severity == .error && $0.line == 2 } == true, "HLS: a segment longer than the target duration is an error on its line")
             check(DocWindowController.decode(b64)?.title.hasPrefix("SCTE-35") == true, "Decode Selection recognises SCTE-35")
         }
+
+        // Segment inspector: the parsers on the sample segments, and what the playlist says.
+        do {
+            func waitFor<T>(_ work: @escaping @Sendable () async -> T) -> T? {
+                let box = AsyncBox<T>()
+                Task.detached { box.value = await work() }
+                let deadline = Date().addingTimeInterval(10)
+                while box.value == nil && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+                return box.value
+            }
+            let segs = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../samples/streaming/segments").standardized
+            if let initData = try? Data(contentsOf: segs.appendingPathComponent("init.mp4")),
+               let seg = try? Data(contentsOf: segs.appendingPathComponent("seg1-emsg.m4s")),
+               let ts = try? Data(contentsOf: segs.appendingPathComponent("seg1-scte.ts")) {
+                let i = MP4Info.parse([UInt8](initData))
+                check(i.tracks.map { $0.codec ?? "" } == ["avc1.4D400B", "mp4a.40.2"] && i.tracks.first?.timescale == 12800,
+                      "segments: init segment tracks and codec strings from avcC/esds: \(i.tracks.map { $0.codec ?? "?" })")
+                let m = MP4Info.parse([UInt8](seg), initTracks: i.tracks, initTrex: i.trex)
+                let v = m.fragments.first { $0.track == 1 }
+                check(v?.baseTime == 25600 && v?.ticks == 25600 && v?.firstSync == true, "segments: tfdt/trun give 2.000 s from 2.000 s, starting on a keyframe")
+                check(m.events.count == 1 && SegmentProbe.eventText(m.events[0]).contains("time_signal"), "segments: an emsg SCTE-35 event decodes")
+                let t = TSInfo.parse([UInt8](ts))
+                let video = t.streams[0x100]
+                check(video?.codec == "avc1.4D400B" && video?.firstKeyframe == true && abs((video?.duration ?? 0) - 2) < 0.001,
+                      "segments: TS video PID codec, keyframe and duration from PTS")
+                check(t.events.contains { $0.kind == "SCTE-35" && $0.summary.contains("time_signal") } && t.events.contains { $0.kind == "ID3" && $0.summary.contains("spot-1207") },
+                      "segments: TS SCTE-35 section and ID3 timed metadata decode")
+                let probe = waitFor { await SegmentProbe.run(segs.appendingPathComponent("seg2.m4s"), context: SegmentContext(line: 14, expectedDuration: 1.7, initURL: segs.appendingPathComponent("init.mp4"))) }
+                check(probe?.report.problems.contains { $0.severity == .warning && $0.message.contains("EXTINF says 1.700") } == true, "segments: a wrong EXTINF is flagged against the media")
+            } else {
+                check(false, "segments: sample segments in samples/streaming/segments")
+            }
+            let pl = "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MAP:URI=\"all.mp4\",BYTERANGE=\"700@0\"\n#EXTINF:2.0,\n#EXT-X-BYTERANGE:1000@700\nall.mp4\n#EXTINF:1.5,\n#EXT-X-BYTERANGE:800\nall.mp4\n" as NSString
+            let c = SegmentContext.from(pl, syntax: .m3u8, line: 8, segmentURL: URL(string: "https://a.test/all.mp4")!, base: URL(string: "https://a.test/p.m3u8"), links: [])
+            check(c.range == 1700..<2500 && c.initRange == 0..<700 && c.initURL?.absoluteString == "https://a.test/all.mp4" && c.expectedDuration == 1.5 && c.targetDuration == 2,
+                  "segments: byte ranges (implicit offset), init BYTERANGE and EXTINF from the playlist")
+            check(MP4Info.hevcCodec("hvc1", profileTierLevel: [0x01, 0x60, 0, 0, 0, 0x90, 0, 0, 0, 0, 0, 93]) == "hvc1.1.6.L93.90", "segments: HEVC codec string from profile_tier_level")
+
+            // Rendition alignment on playlists written to a folder.
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bb-align-\(ProcessInfo.processInfo.processIdentifier)")
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            func media(_ durs: [Double], disc: Int? = nil) -> String {
+                "#EXTM3U\n#EXT-X-TARGETDURATION:4\n" + durs.enumerated().map { (k, d) in (k == disc ? "#EXT-X-DISCONTINUITY\n" : "") + "#EXTINF:\(d),\ns\(k).ts\n" }.joined() + "#EXT-X-ENDLIST\n"
+            }
+            try? media([4, 4, 4, 4, 4, 4], disc: 3).write(to: dir.appendingPathComponent("a.m3u8"), atomically: true, encoding: .utf8)
+            try? media([4, 4, 3.5, 4.5, 4, 4], disc: 3).write(to: dir.appendingPathComponent("b.m3u8"), atomically: true, encoding: .utf8)
+            try? media([4, 4, 4, 4, 4, 4]).write(to: dir.appendingPathComponent("c.m3u8"), atomically: true, encoding: .utf8)
+            let master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1280x720\na.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=640x360\nb.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=480x270\nc.m3u8\n"
+            let masterURL = dir.appendingPathComponent("master.m3u8")
+            if let ar = waitFor({ await RenditionAlignment.run(master, base: masterURL) }) {
+                check(ar.problems.contains { $0.line == 4 && $0.message.contains("don't line up") && $0.message.contains("00:00:11.500") },
+                      "alignment: a drifted boundary is an error on that variant's line")
+                check(ar.problems.contains { $0.line == 6 && $0.message.contains("Discontinuities") } && !ar.problems.contains { $0.line == 2 },
+                      "alignment: a missing discontinuity is caught; the reference is clean")
+            } else {
+                check(false, "alignment: the check finishes")
+            }
+            try? FileManager.default.removeItem(at: dir)
+        }
         pv.close()
         let pd = JSONDocument()
         try! pd.read(from: pdir.appendingPathComponent("change.patch"), ofType: "public.patch-file")

@@ -68,7 +68,25 @@ struct StreamReport {
         var urls: [String]
     }
 
+    /// One rendition on a shared timeline (the alignment check): its segment boundaries, with the
+    /// ones that don't line up with the reference marked.
+    struct Lane {
+        var label: String
+        var detail: String
+        var kind: StreamKit.Media
+        var start: Double
+        var end: Double
+        var boundaries: [Double]          // segment starts after the first
+        var bad: [Double] = []            // boundaries with no partner in the reference
+        var discontinuities: [Double] = []
+        var line: Int?
+        var uri: String?
+        var tone: Tone = .neutral
+        var reference = false
+    }
+
     enum Card {
+        case lanes(title: String, lanes: [Lane], focus: Double?)
         case facts(String, [Fact])
         case table(title: String, columns: [String], rows: [Row], note: String?)
         case ladder(String, [Rung])

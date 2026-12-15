@@ -1,0 +1,16 @@
+#EXTM3U
+#EXT-X-VERSION:7
+#EXT-X-TARGETDURATION:2
+#EXT-X-MEDIA-SEQUENCE:0
+#EXT-X-PLAYLIST-TYPE:VOD
+#EXT-X-INDEPENDENT-SEGMENTS
+#EXT-X-MAP:URI="init.mp4"
+#EXTINF:2.000,
+seg0.m4s
+## This one carries an in-band SCTE-35 time_signal (emsg box). ⌘-click it.
+#EXTINF:2.000,
+seg1-emsg.m4s
+## The EXTINF below is wrong on purpose: the segment holds 2 s, not 1.7 s.
+#EXTINF:1.700,
+seg2.m4s
+#EXT-X-ENDLIST

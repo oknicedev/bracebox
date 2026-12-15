@@ -34,14 +34,23 @@ enum Remote {
         var errorDescription: String? { message }
     }
 
-    static func fetch(_ url: URL) async throws -> (Data, RemoteInfo) {
+    static func fetch(_ url: URL, range: Range<Int>? = nil) async throws -> (Data, RemoteInfo) {
         if url.isFileURL {
-            let d = try Data(contentsOf: url)
+            var d: Data
+            if let range {
+                let h = try FileHandle(forReadingFrom: url)
+                defer { try? h.close() }
+                try h.seek(toOffset: UInt64(range.lowerBound))
+                d = try h.read(upToCount: range.count) ?? Data()
+            } else {
+                d = try Data(contentsOf: url)
+            }
             return (d, RemoteInfo(requestURL: url, finalURL: url, status: 200, headers: [], milliseconds: 0, bytes: d.count, fetchedAt: Date()))
         }
         let t0 = CFAbsoluteTimeGetCurrent()
         var req = URLRequest(url: url)
         req.setValue("*/*", forHTTPHeaderField: "Accept")
+        if let range { req.setValue("bytes=\(range.lowerBound)-\(range.upperBound - 1)", forHTTPHeaderField: "Range") }
         let (data, resp) = try await session.data(for: req)
         let ms = (CFAbsoluteTimeGetCurrent() - t0) * 1000
         let http = resp as? HTTPURLResponse

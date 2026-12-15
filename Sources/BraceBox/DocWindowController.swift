@@ -1906,6 +1906,9 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     @objc func reloadRemote(_ sender: Any?) { stream.reload() }
     @objc func toggleFollowLive(_ sender: Any?) { stream.toggleFollow() }
     @objc func playStreamDocument(_ sender: Any?) { stream.playDocument() }
+    @objc func inspectSegmentAtCursor(_ sender: Any?) { stream.inspectSegmentAtCursor() }
+    @objc func checkRenditionAlignment(_ sender: Any?) { stream.checkAlignment() }
+
     @objc func openLinkAtCursor(_ sender: Any?) {
         guard textLoaded, stream.clickLink(at: textView.selectedRange().location) else { NSSound.beep(); return }
     }

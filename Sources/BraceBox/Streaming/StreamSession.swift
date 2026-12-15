@@ -111,6 +111,12 @@ final class StreamSession: NSObject {
             }
             extra.insert(note, at: 0)
         }
+        if isMasterPlaylist {
+            let n = NoteCard(title: "Rendition alignment", body: "Fetch every variant and rendition and check that their segment boundaries, discontinuities and timelines line up, so players can switch between them cleanly.")
+            n.buttonTitle = "Check Rendition Alignment"
+            n.buttonAction = .custom { [weak self] in self?.checkAlignment() }
+            extra.append(n)
+        }
         if syntax == .m3u8 {
             inspector.playerCard.hint = doc.baseURL == nil ? "Relative URIs need a base: save the playlist next to its media, or open it with Stream › Open URL…" : "Plays the text as it is now (edits included), resolving URIs against \(doc.baseURL!.isFileURL ? "its folder" : doc.baseURL!.host ?? "its URL")."
         } else if syntax == .vast || syntax == .vmap {
@@ -164,7 +170,11 @@ final class StreamSession: NSObject {
     /// ⌘-click in the text: open the link there. Returns whether there was one.
     func clickLink(at loc: Int) -> Bool {
         guard let l = link(at: loc) else { return false }
-        open(ref: l.raw, kind: l.kind)
+        if l.kind == .media, syntax == .m3u8 || syntax == .dash, let u = resolve(l.raw, kind: .media) {
+            inspectSegment(u, line: wc.textRuler.lineIndex(of: l.range.location))
+        } else {
+            open(ref: l.raw, kind: l.kind)
+        }
         return true
     }
 
@@ -239,6 +249,8 @@ final class StreamSession: NSObject {
             note("Copied the beacon URL (BraceBox doesn't fire tracking beacons)")
         case .web, .image:
             NSWorkspace.shared.open(url)
+        case .media where syntax == .m3u8 || syntax == .dash:
+            inspectSegment(url, line: links.first { $0.raw == ref }.map { wc.textRuler.lineIndex(of: $0.range.location) })
         case .media:
             play(url: url, label: url.lastPathComponent)
         default:
@@ -260,6 +272,8 @@ final class StreamSession: NSObject {
                 session?.note(nil)
                 if Remote.isText(data) {
                     openFetched(data, info: info, in: window)
+                } else if let s = session, MP4Info.looksLike([UInt8](data.prefix(16))) || TSInfo.looksLike([UInt8](data.prefix(400))) {
+                    s.inspectSegment(info.finalURL, line: nil)
                 } else if let ct = info.header("Content-Type"), ct.hasPrefix("video/") || ct.hasPrefix("audio/"), let s = session {
                     s.play(url: info.finalURL, label: info.finalURL.lastPathComponent)
                 } else {
@@ -502,6 +516,71 @@ final class StreamSession: NSObject {
         return String(format: "Following live · refresh every %g s · last change %d s ago · %@", refreshInterval, ago, lastDelta)
     }
 
+    // MARK: Segment inspector and rendition alignment
+
+    /// Fetches the segment and shows what's in it, checked against what the document says about
+    /// it on `line` (its EXTINF, byte range, init segment, CODECS and key IDs).
+    func inspectSegment(_ url: URL, line: Int?) {
+        guard alive else { return }
+        var ctx = SegmentContext()
+        if let line, wc.textLoaded {
+            ctx = SegmentContext.from(tv.string as NSString, syntax: syntax, line: line, segmentURL: url, base: doc.baseURL, links: links)
+        }
+        runSegment(url, ctx)
+    }
+
+    /// The segment link on the cursor's line (or the cursor's link).
+    var segmentAtCursor: (url: URL, line: Int)? {
+        guard alive, wc.textLoaded, syntax == .m3u8 || syntax == .dash else { return nil }
+        let loc = tv.selectedRange().location
+        let line = wc.textRuler.lineIndex(of: loc)
+        let candidates = links.filter { $0.kind == .media }
+        let l = link(at: loc).flatMap { $0.kind == .media ? $0 : nil } ?? candidates.first { wc.textRuler.lineIndex(of: $0.range.location) == line }
+        guard let l, let u = resolve(l.raw, kind: .media) else { return nil }
+        return (u, wc.textRuler.lineIndex(of: l.range.location))
+    }
+
+    func inspectSegmentAtCursor() {
+        guard let s = segmentAtCursor else { NSSound.beep(); note("Put the cursor on a segment (or init segment) line"); return }
+        inspectSegment(s.url, line: s.line)
+    }
+
+    private func runSegment(_ url: URL, _ ctx: SegmentContext) {
+        note("Inspecting \(url.lastPathComponent)…", for: 30)
+        if !inspectorShown { wc.setInspector(shown: true) }
+        Task { @MainActor [weak self] in
+            let res = await SegmentProbe.run(url, context: ctx)
+            guard let self, self.alive else { return }
+            self.note(nil)
+            self.inspector.showTool("Segment inspector", report: res.report, buttons: [
+                ("Re-fetch", .custom { [weak self] in self?.runSegment(url, ctx) }),
+                ("Open as Text", .custom { [weak self] in self?.wc.openInNewTab(res.dump, syntax: nil) }),
+                ("Copy URL", .copy(url.isFileURL ? url.path : url.absoluteString)),
+            ])
+        }
+    }
+
+    var isMasterPlaylist: Bool { alive && syntax == .m3u8 && wc.textLoaded && (tv.string.contains("#EXT-X-STREAM-INF") || tv.string.contains("#EXT-X-MEDIA:")) }
+
+    /// Fetches every variant and rendition and checks their segments line up.
+    func checkAlignment() {
+        guard isMasterPlaylist else { NSSound.beep(); note("Rendition alignment needs an HLS master playlist"); return }
+        let text = tv.string
+        let base = doc.baseURL
+        note("Fetching every rendition…", for: 60)
+        if !inspectorShown { wc.setInspector(shown: true) }
+        Task { @MainActor [weak self] in
+            let r = await RenditionAlignment.run(text, base: base)
+            guard let self, self.alive else { return }
+            self.note(nil)
+            let name = self.doc.displayName ?? "master.m3u8"
+            self.inspector.showTool("Rendition alignment", report: r, buttons: [
+                ("Check Again", .custom { [weak self] in self?.checkAlignment() }),
+                ("Open as Text", .custom { [weak self] in self?.wc.openInNewTab(CLI.describe(r, name: name), syntax: nil) }),
+            ])
+        }
+    }
+
     func validate(_ item: NSMenuItem) -> Bool {
         guard alive else { return false }
         switch item.action {
@@ -511,6 +590,8 @@ final class StreamSession: NSObject {
             return following || canFollow
         case #selector(DocWindowController.openLinkAtCursor(_:)): return wc.textLoaded && link(at: tv.selectedRange().location) != nil
         case #selector(DocWindowController.playStreamDocument(_:)): return isStreaming && syntax != .dash
+        case #selector(DocWindowController.inspectSegmentAtCursor(_:)): return segmentAtCursor != nil
+        case #selector(DocWindowController.checkRenditionAlignment(_:)): return isMasterPlaylist
         default: return true
         }
     }
