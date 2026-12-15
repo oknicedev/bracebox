@@ -520,6 +520,49 @@ enum SelfTest {
                 check(false, "alignment: the check finishes")
             }
             try? FileManager.default.removeItem(at: dir)
+
+            // DASH: the segment plan, the alignment check and what the inline player is given.
+            let alignDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../samples/streaming/align").standardized
+            if let mp = try? String(contentsOf: alignDir.appendingPathComponent("multi-period.mpd"), encoding: .utf8) {
+                let base = alignDir.appendingPathComponent("multi-period.mpd")
+                let plan = DASHPlan.build(mp, base: base)
+                let p1 = plan.periods.first?.adaptations.first?.reps
+                let r360 = p1?.first { $0.id == "360p" }
+                let last = plan.periods.last?.adaptations.first?.reps.first
+                check(plan.periods.map(\.start) == [0, 60, 75] && r360?.segments.count == 15 && r360?.segments[6].start == 23.6
+                      && last?.segments.first?.start == 0 && last?.segments.first?.url.lastPathComponent == "1080p-60000.m4s",
+                      "DASH: periods, timelines and presentationTimeOffset in the segment plan")
+                if let ar = waitFor({ await RenditionAlignment.run(mp, base: base) }) {
+                    check(ar.problems.contains { $0.severity == .error && $0.line == 20 && $0.message.contains("segmentAlignment") }
+                          && ar.problems.contains { $0.severity == .warning && $0.line == 27 && $0.message.contains("before its period") },
+                          "DASH alignment: a drifting Representation and audio ending early")
+                }
+                let json = plan.playerJSON { u, _ in "bbdash://local/seg/" + u.lastPathComponent }
+                let o = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any]
+                let periods = o?["periods"] as? [[String: Any]]
+                check(periods?.count == 3 && (periods?[0]["video"] as? [Any])?.count == 3 && (o?["duration"] as? Double) == 135,
+                      "DASH player: the plan it's given")
+            } else {
+                check(false, "DASH: samples/streaming/align/multi-period.mpd")
+            }
+            let list = """
+            <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT10S"><BaseURL>https://cdn.test/a/</BaseURL>
+            <Period><AdaptationSet mimeType="video/mp4"><Representation id="v" bandwidth="1" codecs="avc1.4d401e"><BaseURL>v.mp4</BaseURL>
+            <SegmentList timescale="1" duration="4"><Initialization range="0-99"/><SegmentURL mediaRange="100-199"/><SegmentURL mediaRange="200-299"/><SegmentURL mediaRange="300-399"/></SegmentList>
+            </Representation></AdaptationSet></Period></MPD>
+            """
+            let lp = DASHPlan.build(list, base: nil).allReps.first
+            check(lp?.segments.map(\.duration) == [4, 4, 2] && lp?.segments[1].range == 200..<300 && lp?.initRange == 0..<100
+                  && lp?.segments[0].url.absoluteString == "https://cdn.test/a/v.mp4",
+                  "DASH: SegmentList byte ranges, BaseURLs, and the last segment ending with the period")
+            let ast = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-11))
+            let live = """
+            <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="dynamic" availabilityStartTime="\(ast)" timeShiftBufferDepth="PT6S"><Period start="PT0S">
+            <AdaptationSet mimeType="video/mp4"><SegmentTemplate timescale="1" duration="2" startNumber="10" media="s$Number$.m4s"/>
+            <Representation id="v" bandwidth="1"/></AdaptationSet></Period></MPD>
+            """
+            let lv = DASHPlan.build(live, base: URL(string: "https://cdn.test/x.mpd")).allReps.first
+            check(lv?.segments.last?.number == 14 && lv?.segments.count == 3, "DASH: a live numbered template's window ends at the live edge (\(lv?.segments.map { $0.number ?? 0 } ?? []))")
         }
         pv.close()
         let pd = JSONDocument()

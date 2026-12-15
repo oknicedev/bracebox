@@ -313,7 +313,7 @@ enum DASHAnalyzer {
         return "?"
     }
 
-    private static func template(_ n: XNode?, inherit: Template?) -> Template? {
+    static func template(_ n: XNode?, inherit: Template?) -> Template? {
         guard let n else { return inherit }
         var t = inherit ?? Template()
         t.node = n
@@ -332,7 +332,7 @@ enum DASHAnalyzer {
     }
 
     /// Durations (seconds), start times (timescale units) and numbers of every segment.
-    private static func expand(_ t: Template, periodDuration: Double?, problems r: inout StreamReport, line: Int) -> ([StreamReport.Segment], [Double], [Int]) {
+    static func expand(_ t: Template, periodDuration: Double?, problems r: inout StreamReport, line: Int) -> ([StreamReport.Segment], [Double], [Int]) {
         var segs: [StreamReport.Segment] = []
         var times: [Double] = []
         var numbers: [Int] = []

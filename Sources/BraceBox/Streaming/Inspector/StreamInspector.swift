@@ -158,6 +158,15 @@ final class StreamInspector: NSView {
     private let bg = TintView(color: .clear)
     private(set) var cards: [InspectorCard] = []
     let playerCard = PlayerCard()
+    /// The inline DASH player (a web view), made the first time a DASH manifest is shown.
+    private var dashCardIfMade: DASHPlayerCard?
+    var dashCard: DASHPlayerCard {
+        if let d = dashCardIfMade { return d }
+        let d = DASHPlayerCard()
+        d.inspector = self
+        dashCardIfMade = d
+        return d
+    }
     let stageCard = CaptionStageCard()
     private var header: HeaderCard?
     private let empty = NSStackView()
@@ -235,12 +244,13 @@ final class StreamInspector: NSView {
     /// Shows a report (nil: the empty state). `extra` cards (the HTTP response) go after the problems.
     func show(_ report: StreamReport?, extra: [InspectorCard], live: String?, liveActive: Bool) {
         self.report = report
-        for c in cards where c !== playerCard && c !== stageCard { c.removeFromSuperview() }
+        for c in cards where c !== playerCard && c !== stageCard && c !== dashCardIfMade { c.removeFromSuperview() }
         cards = []
         empty.removeFromSuperview()
         guard let r = report else {
             playerCard.removeFromSuperview()
             stageCard.removeFromSuperview()
+            if let d = dashCardIfMade, d.superview != nil { d.stop(); d.removeFromSuperview() }
             if toolCards.isEmpty { content.addSubview(empty) }
             relayout()
             return
@@ -268,6 +278,7 @@ final class StreamInspector: NSView {
         if !placedExtra { cards += extra }
         if !r.cards.contains(where: { if case .player = $0 { return true }; return false }) { playerCard.removeFromSuperview() }
         if !r.cards.contains(where: { if case .stage = $0 { return true }; return false }) { stageCard.removeFromSuperview() }
+        if let d = dashCardIfMade, !cards.contains(where: { $0 === d }), d.superview != nil { d.stop(); d.removeFromSuperview() }
         for c in cards {
             c.inspector = self
             if c.superview !== content { content.addSubview(c) }
