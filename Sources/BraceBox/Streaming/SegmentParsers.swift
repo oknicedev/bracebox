@@ -48,6 +48,7 @@ struct MP4Info {
         var language: String?
         var channels = 0, sampleRate = 0
         var scheme: String?            // cenc, cbcs…
+        var config: (type: String, bytes: [UInt8])?   // avcC / hvcC, whole
         var defaultKID: String?
         var ivSize: Int?
         var kind: StreamKit.Media {
@@ -66,7 +67,18 @@ struct MP4Info {
         var ticks: UInt64 = 0          // summed sample durations
         var firstSync: Bool?
         var durationsKnown = true
+        // Where the samples are (for reading them: text cues, captions, keyframes).
+        var moofOffset = 0
+        var baseDataOffset: Int?
+        var defaultSize: UInt32?
+        var defaultDuration: UInt32?
+        var defaultFlags: UInt32?
+        var runs: [Run] = []
     }
+    struct Run { var dataOffset: Int32?; var samples: [Sample] }
+    struct Sample { var duration: UInt32?; var size: UInt32?; var cto: Int32 = 0; var flags: UInt32? }
+    /// A sample's timing (track timescale ticks) and bytes.
+    struct SampleData { var time: UInt64; var duration: UInt32; var cto: Int32; var sync: Bool; var range: Range<Int> }
     struct Event { var scheme: String; var value: String; var timescale: UInt32; var time: UInt64?; var timeDelta: UInt32?; var duration: UInt32; var id: UInt32; var message: [UInt8]; var offset: Int }
     struct PSSH { var system: String; var kids: [String]; var dataSize: Int }
 
@@ -87,6 +99,29 @@ struct MP4Info {
     var errors: [String] = []
     var trex: [Int: (duration: UInt32, size: UInt32, flags: UInt32)] = [:]
 
+    /// Every sample of a fragment: its decode time, duration, composition offset, whether it's a
+    /// sync sample, and where its bytes are in the data that was parsed.
+    func samples(of f: Fragment, dataCount: Int) -> [SampleData] {
+        let defaults = trex[f.track]
+        var out: [SampleData] = []
+        var time = f.baseTime ?? 0
+        var pos = f.baseDataOffset ?? f.moofOffset
+        let base = pos
+        for run in f.runs {
+            if let o = run.dataOffset { pos = base + Int(o) }
+            for s in run.samples {
+                let size = Int(s.size ?? f.defaultSize ?? defaults?.size ?? 0)
+                let dur = s.duration ?? f.defaultDuration ?? defaults?.duration ?? 0
+                let flags = s.flags ?? f.defaultFlags ?? defaults?.flags ?? 0
+                guard pos >= 0, pos + size <= dataCount else { return out }
+                out.append(SampleData(time: time, duration: dur, cto: s.cto, sync: (flags >> 16) & 1 == 0, range: pos..<(pos + size)))
+                pos += size
+                time += UInt64(dur)
+            }
+        }
+        return out
+    }
+
     static func looksLike(_ d: [UInt8]) -> Bool {
         guard d.count >= 8 else { return false }
         let t = String(decoding: d[4..<8], as: UTF8.self)
@@ -104,6 +139,7 @@ struct MP4Info {
     }
 
     private struct State {
+        var moofStart = 0
         var track = Track()
         var frag = Fragment()
         var tfhd: (duration: UInt32?, flags: UInt32?) = (nil, nil)
@@ -131,7 +167,8 @@ struct MP4Info {
             info.boxes.append(Box(type: type, offset: p, size: size, depth: depth, detail: ""))
             var detail = ""
             if type == "trak" { st.track = Track(); st.avc = nil; st.hevc = nil; st.av1 = nil; st.vp = nil; st.aot = nil; st.oti = nil }
-            if type == "traf" { st.frag = Fragment(); st.tfhd = (nil, nil) }
+            if type == "moof" { st.moofStart = p }
+            if type == "traf" { st.frag = Fragment(); st.frag.moofOffset = st.moofStart; st.tfhd = (nil, nil) }
             if containers.contains(type) {
                 walk(d, bodyStart, boxEnd, depth: depth + 1, &info, &st)
             } else {
@@ -265,10 +302,12 @@ struct MP4Info {
             }
             return "\(n) sample entr\(n == 1 ? "y" : "ies")"
         case "avcC":
+            st.track.config = ("avcC", Array(d[s..<e]))
             st.avc = r.bytes(min(r.left, 8))
             if let a = st.avc, a.count >= 4 { return String(format: "profile %d · level %.1f", a[1], Double(a[3]) / 10) }
             return ""
         case "hvcC":
+            st.track.config = ("hvcC", Array(d[s..<e]))
             st.hevc = r.bytes(min(r.left, 23))
             return ""
         case "av1C":
@@ -341,11 +380,13 @@ struct MP4Info {
             r.skip(1)
             guard let flags = r.u24(), let id = r.u32() else { return "" }
             st.frag.track = Int(id)
-            if flags & 0x01 != 0 { r.skip(8) }
+            if flags & 0x01 != 0 { st.frag.baseDataOffset = r.u64().map { Int(clamping: $0) } }
             if flags & 0x02 != 0 { r.skip(4) }
             if flags & 0x08 != 0 { st.tfhd.duration = r.u32() }
-            if flags & 0x10 != 0 { r.skip(4) }
+            if flags & 0x10 != 0 { st.frag.defaultSize = r.u32() }
             if flags & 0x20 != 0 { st.tfhd.flags = r.u32() }
+            st.frag.defaultDuration = st.tfhd.duration
+            st.frag.defaultFlags = st.tfhd.flags
             return "track \(id)" + (st.tfhd.duration.map { " · default duration \($0)" } ?? "")
         case "tfdt":
             guard let v = r.u8() else { return "" }
@@ -353,9 +394,10 @@ struct MP4Info {
             st.frag.baseTime = v == 1 ? r.u64() : r.u32().map(UInt64.init)
             return st.frag.baseTime.map { "base media decode time \($0)" } ?? ""
         case "trun":
-            r.skip(1)
+            let version = r.u8() ?? 0
             guard let flags = r.u24(), let n = r.u32() else { return "" }
-            if flags & 0x01 != 0 { r.skip(4) }
+            var run = Run(dataOffset: nil, samples: [])
+            if flags & 0x01 != 0 { run.dataOffset = r.u32().map { Int32(bitPattern: $0) } }
             var firstFlags: UInt32?
             if flags & 0x04 != 0 { firstFlags = r.u32() }
             let defaults = info.trex[st.frag.track]
@@ -364,10 +406,14 @@ struct MP4Info {
             for i in 0..<Int(n) {
                 var dur: UInt32?
                 var sflags: UInt32?
+                var sample = Sample()
                 if flags & 0x100 != 0 { dur = r.u32() }
-                if flags & 0x200 != 0 { r.skip(4) }
+                if flags & 0x200 != 0 { sample.size = r.u32() }
                 if flags & 0x400 != 0 { sflags = r.u32() }
-                if flags & 0x800 != 0 { r.skip(4) }
+                if flags & 0x800 != 0 { let c = r.u32() ?? 0; sample.cto = version == 0 ? Int32(clamping: c) : Int32(bitPattern: c) }
+                sample.duration = dur
+                sample.flags = sflags ?? (i == 0 ? firstFlags : nil)
+                if run.samples.count < 100_000 { run.samples.append(sample) }
                 let dd = dur ?? st.tfhd.duration ?? defaults?.duration
                 if let dd { ticks += UInt64(dd) } else { known = false }
                 if i == 0 {
@@ -376,6 +422,7 @@ struct MP4Info {
                 }
                 if r.left == 0 && i < Int(n) - 1 && flags & 0xF00 != 0 { break }
             }
+            st.frag.runs.append(run)
             st.frag.samples += Int(n)
             st.frag.ticks += ticks
             st.frag.durationsKnown = st.frag.durationsKnown && known

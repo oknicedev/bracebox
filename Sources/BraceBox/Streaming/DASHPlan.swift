@@ -44,6 +44,11 @@ struct DASHPlan {
         var protected = false
         var line: Int
         var reps: [Rep] = []
+        var contentType = ""                         // as declared or inferred: video, audio, text, image
+        var roles: [String] = []
+        var label: String?
+        var cea608: [(channel: String, lang: String?)] = []   // Accessibility: captions in the video
+        var tiles: (cols: Int, rows: Int)?           // thumbnail_tile: an image AdaptationSet's grid
     }
     struct Period {
         var id: String?
@@ -95,6 +100,19 @@ struct DASHPlan {
                 var ad = Adaptation(id: a["id"], kind: kind(a["contentType"], a["mimeType"] ?? a.child("Representation")?["mimeType"], a["codecs"] ?? a.child("Representation")?["codecs"]),
                                     lang: a["lang"], segmentAlignment: a["segmentAlignment"].map { $0 == "true" || $0 != "false" && Int($0) != nil },
                                     protected: a.child("ContentProtection") != nil, line: a.line)
+                let firstRep = a.child("Representation")
+                let mimeA = (a["mimeType"] ?? firstRep?["mimeType"] ?? "").lowercased()
+                ad.contentType = a["contentType"] ?? (mimeA.hasPrefix("image") ? "image" : ad.kind == .video ? "video" : ad.kind == .audio ? "audio" : ad.kind == .text ? "text" : "")
+                ad.roles = (a.all("Role") + (firstRep?.all("Role") ?? [])).compactMap { $0["value"] }
+                ad.label = a.child("Label")?.text ?? a["label"]
+                for acc in a.all("Accessibility") + (firstRep?.all("Accessibility") ?? []) where (acc["schemeIdUri"] ?? "").contains("cea-608") {
+                    ad.cea608 += CaptionInfo.parseCEA(acc["value"] ?? "", is708: false)
+                }
+                for ep in a.all("EssentialProperty") + a.all("SupplementalProperty") + (firstRep?.all("EssentialProperty") ?? []) + (firstRep?.all("SupplementalProperty") ?? [])
+                where (ep["schemeIdUri"] ?? "").contains("thumbnail_tile") {
+                    let g = (ep["value"] ?? "").lowercased().split(separator: "x").compactMap { Int($0) }
+                    if g.count == 2, g[0] > 0, g[1] > 0 { ad.tiles = (g[0], g[1]) }
+                }
                 for r in a.all("Representation") {
                     let rBase = baseOf(r, aBase)
                     let codecs = r["codecs"] ?? a["codecs"] ?? ""

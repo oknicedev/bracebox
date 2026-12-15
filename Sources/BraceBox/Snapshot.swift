@@ -129,10 +129,18 @@ enum Snapshot {
             let deadline = Date().addingTimeInterval(15)
             while wc.stream.inspector.toolKind == nil && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
         }
+        // --wait s: lets asynchronous work (thumbnails decoding) finish first.
+        if let s = value("--wait").flatMap(Double.init) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
         if args.contains("--inspector") || wc.stream.inspectorShown {
             wc.split.adjustSubviews()
             w.contentView?.layoutSubtreeIfNeeded()
             wc.stream.inspector.relayout()
+            // --icard title: scrolls the inspector to the first card whose title contains it.
+            if let t = value("--icard"), let c = (wc.stream.inspector.toolCards + wc.stream.inspector.cards).first(where: { $0.title.localizedCaseInsensitiveContains(t) }) {
+                let clip = wc.stream.inspector.scroll.contentView
+                clip.scroll(to: NSPoint(x: 0, y: max(0, c.frame.minY - 8)))
+                wc.stream.inspector.scroll.reflectScrolledClipView(clip)
+            }
             if let dy = value("--iscroll").flatMap(Double.init) {
                 let clip = wc.stream.inspector.scroll.contentView
                 clip.scroll(to: NSPoint(x: 0, y: clip.bounds.minY + dy))

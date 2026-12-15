@@ -121,7 +121,19 @@ button). It is worked out again as you type, and every row in it jumps to its li
   timed metadata. For packed audio: ID3 timestamps and ADTS frames. Then it checks the segment
   against the document: actual duration vs. EXTINF, codec vs. CODECS, key ID vs. `default_KID`,
   keyframe vs. `EXT-X-INDEPENDENT-SEGMENTS`. A whole MP4 is read up to its first 4 MB, which also
-  tells you whether it's fast-start.
+  tells you whether it's fast-start. Subtitle and caption segments show their cues: WebVTT
+  (`wvtt`) and TTML (`stpp`) samples in fMP4, WebVTT segments with their `X-TIMESTAMP-MAP`, TTML
+  documents, and CEA-608 captions decoded from the SEI of H.264 and HEVC video in fMP4 or TS
+  (CC1–CC4, pop-on, roll-up and paint-on, with each caption's row). Captions the MPD doesn't
+  declare are flagged.
+- **Subtitles & captions**: a card lists every subtitle and caption track a master playlist or MPD
+  offers. That covers WebVTT and TTML renditions, sidecar files, text in fMP4, and CEA-608/708 in
+  the video (`CLOSED-CAPTIONS`, `INSTREAM-ID`, and DASH's `cea-608` Accessibility descriptor), with
+  language, roles, SDH and forced flags, and which variants use them. It flags `CLOSED-CAPTIONS=NONE`
+  on only some variants, variants without the subtitle group, groups with different languages,
+  forced subtitles without `AUTOSELECT`, names that read as SDH without the characteristics that
+  make players show them as SDH, text AdaptationSets without a Role, and tracks missing from some
+  Periods.
 - **Rendition alignment**: on an HLS master playlist or a DASH MPD, Check Rendition Alignment (the
   inspector's button, or ⌃⌥⌘A) lays every rendition on one timeline. HLS: it fetches every variant
   and rendition; for VOD it checks segment boundaries against the reference variant, discontinuities
@@ -140,9 +152,21 @@ button). It is worked out again as you type, and every row in it jumps to its li
   choose, lets you switch audio language, and shows the buffer, network rate and switches. Segments
   are fetched by BraceBox itself, so local files and servers without CORS headers work. It plays
   clear fMP4/CMAF, not encrypted streams. For a remote MPD there's also a button for the DASH-IF
-  reference player. Subtitles play on a caption stage with the cue timeline, placed as the cue
+  reference player. Both players show subtitles and captions, chosen from a menu. AVPlayer renders
+  HLS WebVTT and CEA-608 itself. The DASH player gets cues from BraceBox, which decodes WebVTT and
+  TTML in fMP4, text segments, sidecar files and the CEA-608 in the video. A local playlist is
+  served to AVPlayer from 127.0.0.1 (it plays HLS only over HTTP), with the folder's segments and
+  the playlist as edited. Subtitles play on a caption stage with the cue timeline, placed as the cue
   settings say, over a video beside the file with the same name, or one you pick or drop. The
   cursor follows playback; moving the cursor shows that cue.
+- **Thumbnails & trick play**: the pictures players scrub with, decoded with VideoToolbox. The
+  sources, in order: the I-frame playlist's byte ranges, the image playlist or DASH
+  `thumbnail_tile` sprite, or else the first keyframe of each segment. You get a grid with a large
+  preview of the thumbnail under the pointer or playing. Click one to seek the preview. It flags
+  I-frames that aren't keyframes, frames that don't match the declared resolution, I-frame playlists
+  heavier than their BANDWIDTH, and masters with no I-frame playlist. While a preview plays,
+  rewind and fast-forward run at −8× to 16×: AVPlayer uses the I-frames, the DASH player its
+  playback rate or stepping back. Local thumbnails load on their own; remote ones on request.
 - **Under the cursor**, the status bar explains the tag, attribute, codec, DRM system ID, ISO
   duration, timestamp, SCTE-35 cue or ad macro you're on.
 - **From the web**: Stream › Open URL… (⇧⌘O) fetches a document with its HTTP response (status,
@@ -255,7 +279,9 @@ Developer commands, all run on the same binary:
 .build/release/BraceBox --segment <file|url>        # the segment inspector [--init i] [--expect s] [--dump]
 .build/release/BraceBox --segment list.m3u8 --line n  # …on the segment at that line, in context
 .build/release/BraceBox --align master.m3u8|mpd|url # the rendition alignment check, HLS or DASH (exit 1 on errors)
-.build/release/BraceBox --dashplay a.mpd [--seconds n] [--seek t] [--level n]  # plays it in the inline DASH player, offscreen
+.build/release/BraceBox --dashplay a.mpd [--seconds n] [--seek t] [--level n] [--text name] [--rate r]  # the inline DASH player, offscreen
+.build/release/BraceBox --hlsplay a.m3u8 [--seconds n] [--seek t] [--text name] [--rate r]  # the HLS preview (AVPlayer), offscreen
+.build/release/BraceBox --thumbs a.m3u8|mpd [--out dir]  # the thumbnails: their source, and each decoded (PNGs into dir)
 .build/release/BraceBox --templates dir/            # writes the New from Template documents
 .build/release/BraceBox --snapshot a.json out.png [--inspector|--noinspector] [--line n] [--tool segment|align] [--iscroll dy] [--width w] [--height h] [--dark] [--fold] [--search q] [--regex] [--replace r] [--foldline n] [--scroll dy] [--special] [--changes [--savediff]] [--diff b.json] [--theme id] [--font family] [--size n] [--settings [themes|about] [--custom]]
 ```

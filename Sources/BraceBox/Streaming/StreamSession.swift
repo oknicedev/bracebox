@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 
 /// The streaming side of one document window: keeps the Stream Inspector in step with the
 /// text, underlines links and problems, explains what's under the cursor, opens and plays what
@@ -40,7 +41,9 @@ final class StreamSession: NSObject {
         }
         inspector.resolve = { [weak self] r in StreamKit.resolve(r, base: self?.doc.baseURL)?.absoluteString }
         inspector.playerCard.onPlayDocument = { [weak self] in self?.playDocument() }
-        inspector.playerCard.onVariant = { [weak self] uri in self?.inspector.playingVariant = uri }
+        inspector.playerCard.onVariant = { [weak self] uri in
+            self?.inspector.playingVariant = uri.flatMap { LocalServer.shared.file(forServed: $0)?.absoluteString } ?? uri
+        }
         inspector.stageCard.onCue = { [weak self] cue, fromPlayback in self?.cueChosen(cue, fromPlayback: fromPlayback) }
     }
 
@@ -117,6 +120,7 @@ final class StreamSession: NSObject {
                 : "Plays the MPD as it is now (edits included) with BraceBox's own MSE player, fetching segments relative to \(doc.baseURL!.isFileURL ? "its folder" : doc.baseURL!.host ?? "its URL"). Clear (unencrypted) fMP4/CMAF: H.264, HEVC, AAC."
             extra.insert(card, at: 0)
         }
+        if let thumbs = thumbnailsCard() { extra.append(thumbs) }
         if canCheckAlignment {
             let n = NoteCard(title: "Rendition alignment", body: syntax == .dash
                 ? "Work out every Representation's segments (fetching the segment index of SegmentBase files) and check that they line up within each AdaptationSet and cover their Period, so players can switch cleanly."
@@ -132,6 +136,73 @@ final class StreamSession: NSObject {
         }
         inspector.show(r, extra: extra, live: liveText, liveActive: following)
         inspector.cursorLine = currentLine
+    }
+
+    /// The thumbnails card for a playlist or MPD with video (or thumbnails) to show.
+    private func thumbnailsCard() -> ThumbnailsCard? {
+        guard syntax == .m3u8 || syntax == .dash, wc.textLoaded else { return nil }
+        let text = tv.string, base = doc.baseURL
+        let card = inspector.thumbsCard
+        var key: String
+        var load: () async throws -> ThumbSource?
+        if syntax == .dash {
+            let plan = DASHPlan.build(text, base: base)
+            guard plan.periods.contains(where: { $0.adaptations.contains { $0.kind == .video || $0.contentType == "image" } }) else { return nil }
+            let items = ThumbnailSources.dash(plan)?.items ?? []
+            key = (base?.absoluteString ?? "") + "|" + items.prefix(400).map { $0.url.absoluteString + ($0.range.map { "\($0)" } ?? "") }.joined(separator: ",")
+            load = {
+                var p = plan
+                await p.resolveIndexes()
+                return ThumbnailSources.dash(p)
+            }
+        } else {
+            let lines = text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
+            let master = lines.contains { $0.hasPrefix("#EXT-X-STREAM-INF") || $0.hasPrefix("#EXT-X-I-FRAME-STREAM-INF") }
+            let uris = lines.filter { !$0.isEmpty && !$0.hasPrefix("#") }
+            if !master {
+                // Subtitle and audio playlists have no pictures.
+                let exts = Set(uris.map { (URL(string: $0)?.pathExtension ?? "").lowercased() })
+                guard !uris.isEmpty, exts.isDisjoint(with: ["ts", "m4s", "mp4", "m4v", "cmfv", "jpg", "jpeg", "fmp4"]) == false || exts.contains("") else { return nil }
+            }
+            key = (base?.absoluteString ?? "") + "|" + (master ? lines.filter { $0.contains("I-FRAME-STREAM-INF") || $0.contains("IMAGE-STREAM-INF") || $0.hasPrefix("#EXT-X-STREAM-INF") }.joined() + uris.joined() : uris.joined(separator: ",") + lines.filter { $0.hasPrefix("#EXT-X-BYTERANGE") || $0.hasPrefix("#EXT-X-MAP") }.joined())
+            load = { try await ThumbnailSources.hls(text, base: base) }
+        }
+        card.configure(key: key, auto: base?.isFileURL == true, load: load)
+        let dash = syntax == .dash
+        card.currentTime = { [weak self] in
+            guard let self else { return nil }
+            if dash { return self.inspector.dashCard.playing ? self.inspector.dashCard.time : nil }
+            guard let p = self.inspector.playerCard.player, p.currentItem != nil else { return nil }
+            let t = p.currentTime().seconds
+            return t.isFinite ? t : nil
+        }
+        card.onSeek = { [weak self] t in
+            guard let self else { return false }
+            if dash {
+                guard self.inspector.dashCard.playing else { return false }
+                self.inspector.dashCard.seek(t)
+                return true
+            }
+            guard let p = self.inspector.playerCard.player else { return false }
+            p.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+            return true
+        }
+        card.onRate = { [weak self] r in
+            guard let self else { return }
+            if dash { if self.inspector.dashCard.playing { self.inspector.dashCard.trick(r) } }
+            else { self.inspector.playerCard.player?.rate = r }
+        }
+        card.rateInfo = { [weak self] in
+            guard let self else { return nil }
+            if dash {
+                guard self.inspector.dashCard.playing else { return nil }
+                return (Float(self.inspector.dashCard.rate), "The inline player fast-forwards by playback rate (it fetches every segment) and rewinds by stepping back a quarter second at a time.")
+            }
+            guard let p = self.inspector.playerCard.player, let item = p.currentItem else { return nil }
+            func yes(_ b: Bool) -> String { b ? "✓" : "✗" }
+            return (p.rate, "AVPlayer: fast-forward \(yes(item.canPlayFastForward)) · rewind \(yes(item.canPlayFastReverse)) · reverse \(yes(item.canPlayReverse)). Above 2× and in reverse it plays the I-frame playlist.")
+        }
+        return card
     }
 
     private var currentLine: Int? {
@@ -333,6 +404,12 @@ final class StreamSession: NSObject {
             // for subtitles, attach it to the stage instead.
             if syntax.map({ [.webvtt, .srt, .sbv, .ass, .ttml].contains($0) }) == true { inspector.stageCard.attach(url); return }
         }
+        var url = url
+        if url.isFileURL, ["m3u8", "m3u"].contains(url.pathExtension.lowercased()) {
+            let docDir = doc.baseURL?.isFileURL == true ? doc.baseURL!.deletingLastPathComponent() : nil
+            let root = docDir.flatMap { url.standardizedFileURL.path.hasPrefix($0.standardizedFileURL.path + "/") ? $0 : nil } ?? url.deletingLastPathComponent()
+            if let served = LocalServer.shared.url(for: url, root: root) { url = served }
+        }
         inspector.playerCard.play(url, label: label)
         if let card = inspector.cards.first(where: { $0 === inspector.playerCard }) { inspector.reveal(card) }
     }
@@ -382,6 +459,16 @@ final class StreamSession: NSObject {
         switch syntax {
         case .m3u8:
             let base = doc.baseURL
+            if let u = base, u.isFileURL {
+                // AVFoundation plays HLS over HTTP only: serve the folder from 127.0.0.1, the
+                // playlist itself as edited.
+                let edited = doc.isDocumentEdited || wc.hasUnsavedText
+                guard let served = LocalServer.shared.url(for: u, root: u.deletingLastPathComponent(), text: edited ? tv.string : nil) else {
+                    note("Couldn't start the local preview server"); NSSound.beep(); return
+                }
+                play(url: served, label: u.lastPathComponent + (edited ? " (as edited)" : ""))
+                return
+            }
             if !doc.isDocumentEdited, let u = base, !wc.hasUnsavedText {
                 play(url: u, label: (doc.remoteURL != nil ? "" : "") + u.lastPathComponent)
                 return

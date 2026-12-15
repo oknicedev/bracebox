@@ -303,6 +303,7 @@ enum HLSAnalyzer {
             }
             r.cards.append(.table(title: "Renditions", columns: ["Type", "Group", "Name", "Language", "", "Flags"], rows: rows, note: nil))
         }
+        CaptionInfo.hls(variants: variants.map { ($0.line, $0.attrs) }, media: media, &r)
         if !iframes.isEmpty {
             let rows = iframes.map { v in
                 StreamReport.Row(cells: [v.attrs["RESOLUTION"] ?? "", StreamKit.bitrate(v.bandwidth), v.attrs["CODECS"] ?? ""], line: v.line, open: v.uri)
