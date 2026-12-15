@@ -7,6 +7,7 @@ enum Syntax {
     case javascript, typescript
     case html, css
     case xml, svg, dash, ttml
+    case vast, vmap
     case yaml
     case m3u8
     case webvtt, srt, sbv, ass
@@ -25,6 +26,8 @@ enum Syntax {
         case .svg: return "SVG"
         case .dash: return "DASH Manifest"
         case .ttml: return "TTML Subtitles"
+        case .vast: return "VAST Ad Response"
+        case .vmap: return "VMAP Ad Schedule"
         case .yaml: return "YAML"
         case .m3u8: return "HLS Playlist"
         case .webvtt: return "WebVTT Subtitles"
@@ -48,7 +51,7 @@ enum Syntax {
         "html": .html, "htm": .html, "xhtml": .html,
         "css": .css, "scss": .css, "less": .css,
         "xml": .xml, "xsd": .xml, "xsl": .xml, "xslt": .xml, "rss": .xml, "atom": .xml, "smil": .xml, "ism": .xml, "ismc": .xml,
-        "svg": .svg, "mpd": .dash, "ttml": .ttml, "dfxp": .ttml,
+        "svg": .svg, "mpd": .dash, "ttml": .ttml, "dfxp": .ttml, "vast": .vast, "vmap": .vmap,
         "yaml": .yaml, "yml": .yaml,
         "m3u8": .m3u8, "m3u": .m3u8,
         "vtt": .webvtt, "webvtt": .webvtt, "srt": .srt, "sbv": .sbv, "ass": .ass, "ssa": .ass,
@@ -65,7 +68,11 @@ enum Syntax {
         if let ext = url?.pathExtension.lowercased() {
             if shellExtensions.contains(ext) { return .shell }
             if diffExtensions.contains(ext) { return .diff }
-            if let s = byExtension[ext] { return s }
+            if let s = byExtension[ext] {
+                // Ad responses and manifests are often served as plain .xml: look inside.
+                if s == .xml, let sniffed = sniff(store), [.vast, .vmap, .dash, .ttml].contains(sniffed) { return sniffed }
+                return s
+            }
         }
         if looksLikeDiff(store) { return .diff }
         if let s = sniff(store) { return s }
@@ -98,6 +105,8 @@ enum Syntax {
         case .svg: "svg"
         case .dash: "mpd"
         case .ttml: "ttml"
+        case .vast: "xml"
+        case .vmap: "xml"
         case .yaml: "yaml"
         case .m3u8: "m3u8"
         case .webvtt: "vtt"
@@ -121,6 +130,8 @@ enum Syntax {
         if head.hasPrefix("[Script Info]") { return .ass }
         if head.hasPrefix("<") {
             let low = head.lowercased()
+            if low.contains("<vmap") || low.contains(":vmap ") { return .vmap }
+            if low.contains("<vast") { return .vast }
             if low.contains("<svg") { return .svg }
             if low.contains("<mpd") { return .dash }
             if low.contains("<tt ") || low.contains("<tt>") || low.contains("<tt:tt") { return .ttml }

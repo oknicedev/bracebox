@@ -1,0 +1,20 @@
+1
+00:00:01,000 --> 00:00:03,500
+<i>Previously on Signal Lost…</i>
+
+2
+00:00:03,600 --> 00:00:06,000
+We have eleven seconds of clean video.
+
+4
+00:00:06,100 --> 00:00:08,000
+{\an8}MISSION CONTROL
+
+5
+00:00:08,100 --> 00:00:08,600
+Go!
+
+6
+00:00:08,700 --> 00:00:12,900
+Everyone, patch the feed through
+to every screen in the building.

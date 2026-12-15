@@ -39,7 +39,7 @@ enum CodeHighlighter {
         case .javascript: Lex.js(s, all, &out, ts: false)
         case .typescript: Lex.js(s, all, &out, ts: true)
         case .html: Lex.markup(s, all, &out, html: true)
-        case .xml, .svg, .dash, .ttml: Lex.markup(s, all, &out, html: false)
+        case .xml, .svg, .dash, .ttml, .vast, .vmap: Lex.markup(s, all, &out, html: false)
         case .css: Lex.css(s, all, &out)
         case .yaml: Lex.yaml(s, all, &out)
         case .m3u8: Lex.m3u8(s, all, &out)
@@ -49,6 +49,10 @@ enum CodeHighlighter {
         case .python: Lex.python(s, all, &out)
         case .markdown: Lex.markdown(s, all, &out)
         case .shell, .diff: break
+        }
+        switch syntax {
+        case .vast, .vmap, .m3u8, .dash, .xml: Lex.macros(s, all, &out)
+        default: break
         }
         return out.items
     }
@@ -832,6 +836,42 @@ private enum Lex {
                 while q < l.1 && isSpace(t[q]) { q += 1 }
                 out.add(q, l.1, .string)
             }
+        }
+    }
+}
+
+// MARK: - Ad macros
+
+extension Lex {
+    /// VAST/VMAP and ad-server macros (`[CACHEBUSTING]`, `[ADPLAYHEAD]`, `%%CACHEBUSTER%%`,
+    /// `${GDPR}`, `{{TIMESTAMP}}`) and HLS variables (`{$token}`), on top of the language's colours.
+    static func macros(_ t: CodeText, _ r: Range<Int>, _ out: inout Tokens) {
+        var i = r.lowerBound
+        let end = r.upperBound
+        @inline(__always) func isUpperWord(_ c: unichar) -> Bool { (c >= 0x41 && c <= 0x5A) || isDigit(c) || c == 0x5F || c == 0x2E || c == 0x2D }
+        while i < end {
+            let c = t[i]
+            if c == 0x5B, t[i + 1] >= 0x41, t[i + 1] <= 0x5A {   // [MACRO]
+                var j = i + 1
+                while j < end && j - i < 48 && isUpperWord(t[j]) { j += 1 }
+                if t[j] == 0x5D, j > i + 2 { out.add(i, j + 1, .entity); i = j + 1; continue }
+            } else if c == 0x25, t[i + 1] == 0x25 {   // %%MACRO%%
+                var j = i + 2
+                while j < end && j - i < 64 && isUpperWord(t[j]) { j += 1 }
+                if t[j] == 0x25, t[j + 1] == 0x25, j > i + 2 { out.add(i, j + 2, .entity); i = j + 2; continue }
+            } else if c == 0x24, t[i + 1] == 0x7B {   // ${MACRO}
+                var j = i + 2
+                while j < end && j - i < 64 && t[j] != 0x7D && !isBreak(t[j]) && !isSpace(t[j]) { j += 1 }
+                if t[j] == 0x7D { out.add(i, j + 1, .entity); i = j + 1; continue }
+            } else if c == 0x7B, t[i + 1] == 0x24 || t[i + 1] == 0x7B {   // {$var} (HLS) or {{MACRO}}
+                var j = i + 2
+                while j < end && j - i < 64 && t[j] != 0x7D && !isBreak(t[j]) && !isSpace(t[j]) { j += 1 }
+                if t[j] == 0x7D {
+                    let close = t[i + 1] == 0x7B && t[j + 1] == 0x7D ? j + 2 : j + 1
+                    out.add(i, close, .entity); i = close; continue
+                }
+            }
+            i += 1
         }
     }
 }

@@ -2,7 +2,7 @@ import AppKit
 
 /// Developer commands, run as `BraceBox --bench <file>` etc. Not shown in the app.
 enum CLI {
-    static let commands: Set<String> = ["--bench", "--diff", "--snapshot", "--check", "--selftest", "--textbench", "--liveshot"]
+    static let commands: Set<String> = ["--bench", "--diff", "--snapshot", "--check", "--selftest", "--textbench", "--liveshot", "--inspect", "--lint", "--scte35", "--templates", "--decode"]
 
     static func run(_ args: [String]) -> Int32 {
         switch args.first {
@@ -15,11 +15,87 @@ enum CLI {
             return MainActor.assumeIsolated { textBench(URL(fileURLWithPath: args[1]), highlight: !args.contains("--plain")) }
         case "--liveshot" where args.count >= 3:
             return MainActor.assumeIsolated { liveShot(URL(fileURLWithPath: args[1]), out: URL(fileURLWithPath: args[2]), args: Array(args.dropFirst(3))) }
+        case "--inspect" where args.count >= 2, "--lint" where args.count >= 2:
+            return inspect(args.dropFirst().filter { !$0.hasPrefix("--") }.map { URL(fileURLWithPath: $0) }, full: args[0] == "--inspect")
+        case "--decode" where args.count >= 2:   // what Stream › Decode Selection shows
+            return MainActor.assumeIsolated {
+                guard let (title, body) = DocWindowController.decode(args[1]) else { print("nothing to decode"); return 1 }
+                print(title); print(body); return 0
+            }
+        case "--templates" where args.count >= 2:   // writes the New from Template documents to a folder
+            let dir = URL(fileURLWithPath: args[1], isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            for (k, t) in StreamTemplates.all.enumerated() {
+                let ext = t.syntax == .dash ? "mpd" : t.syntax == .vast ? "vast.xml" : t.syntax == .vmap ? "vmap.xml" : t.syntax.fileExtension
+                try? t.text.write(to: dir.appendingPathComponent(String(format: "%02d-template.%@", k, ext)), atomically: true, encoding: .utf8)
+            }
+            print("wrote \(StreamTemplates.all.count) templates to \(dir.path)")
+            return 0
+        case "--scte35" where args.count >= 2:
+            let d = SCTE35(text: args[1])
+            print(d.report)
+            return d.error == nil ? 0 : 1
         case "--snapshot" where args.count >= 3:
             return MainActor.assumeIsolated { Snapshot.run(Array(args.dropFirst())) }
         default:
             print("usage: BraceBox --bench <file> | --check <files…> | --diff <a> <b> [--dump] | --snapshot <file> <out.png> [--dark] [--fold] [--search q] [--diff other]")
             return 2
+        }
+    }
+
+    /// Streaming lint: `--lint files…` prints problems (exit 1 on errors, for CI); `--inspect`
+    /// also prints what the Stream Inspector shows.
+    static func inspect(_ urls: [URL], full: Bool) -> Int32 {
+        var failed = false
+        for url in urls {
+            guard let data = try? Data(contentsOf: url) else { print("\(url.path): can't read"); failed = true; continue }
+            let text = String(decoding: data, as: UTF8.self)
+            let store = ByteStore(Array(data))
+            guard let syntax = Syntax.detect(url: url, store), let r = StreamAnalyzer.report(for: text as NSString, syntax: syntax) else {
+                print("\(url.lastPathComponent): not a streaming format BraceBox inspects"); continue
+            }
+            print("\(url.lastPathComponent) — \(r.title)" + (r.subtitle.isEmpty ? "" : " · \(r.subtitle)"))
+            if full {
+                if !r.badges.isEmpty { print("  [" + r.badges.map(\.text).joined(separator: "] [") + "]") }
+                for card in r.cards { printCard(card) }
+                if let cues = r.cues { print("  cues: \(cues.count)") }
+                print("  links: \(r.links.count)" + (r.links.isEmpty ? "" : " — e.g. " + r.links.prefix(3).map(\.raw).joined(separator: ", ")))
+            }
+            for p in r.problems {
+                let tag = p.severity == .error ? "error" : p.severity == .warning ? "warning" : "note"
+                print("  \(url.lastPathComponent):\(p.line + 1): \(tag): \(p.message)")
+                if p.severity == .error { failed = true }
+            }
+        }
+        return failed ? 1 : 0
+    }
+
+    private static func printCard(_ c: StreamReport.Card) {
+        switch c {
+        case .facts(let t, let f):
+            print("  ▸ \(t)")
+            for x in f { print("      \(x.label): \(x.value)") }
+        case .table(let t, let cols, let rows, _):
+            print("  ▸ \(t) (\(rows.count))")
+            print("      " + cols.joined(separator: " | "))
+            for r in rows.prefix(12) { print("      " + r.cells.joined(separator: " | ")) }
+        case .ladder(let t, let rungs):
+            print("  ▸ \(t)")
+            for r in rungs { print("      \(r.label)  \(r.detail)") }
+        case .segments(let t, let segs, let target):
+            print("  ▸ \(t): \(segs.count) segments, target \(target) s, \(segs.filter(\.inAd).count) in ads, \(segs.filter(\.discontinuity).count) discontinuities")
+        case .breaks(let t, let total, let b):
+            print("  ▸ \(t)" + (total.map { " (of \(StreamKit.humanDuration($0)))" } ?? ""))
+            for x in b { print("      \(x.position)  \(x.label)" + (x.duration.map { String(format: " · %.3f s", $0) } ?? "")) }
+        case .tracking(let t, let d, let ev):
+            print("  ▸ \(t) (ad of \(d) s)")
+            for e in ev { print("      \(e.event) ×\(e.count)" + (e.at.map { String(format: " at %.2f s", $0) } ?? " on interaction")) }
+        case .scte(let t, let items):
+            print("  ▸ \(t)")
+            for i in items { print("      line \(i.line + 1): \(i.decoded.summary)") }
+        case .note(let t, let s): print("  ▸ \(t): \(s)")
+        case .stage: print("  ▸ caption preview")
+        case .player: print("  ▸ player")
         }
     }
 

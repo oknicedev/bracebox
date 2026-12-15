@@ -4,6 +4,8 @@
 Swift and AppKit, with no web views, and opens a 140 MB file in about two seconds. It colours and
 folds code, markup, configs and subtitles, finds and replaces with regular expressions, compares
 files, and knows JSON especially well: validating, pretty-printing and diffing it by structure.
+It is also a toolbox for video streaming: HLS and DASH manifests, VAST and VMAP ad responses,
+SCTE-35 and subtitles are explained, checked, linked and previewed as you edit them.
 
 ## What it does
 
@@ -90,6 +92,42 @@ files, and knows JSON especially well: validating, pretty-printing and diffing i
 - **Diff files** (`.diff`, `.patch`, or any unified diff such as `git diff` output) open as text with
   file and hunk headers dimmed, and added and removed lines tinted.
 
+## Streaming toolbox
+
+Open an HLS playlist, a DASH manifest, a VAST or VMAP response, or subtitles (WebVTT, SRT, SBV, ASS,
+TTML/IMSC) and the **Stream Inspector** opens beside the text (⌘I, or the toolbar's right-hand
+button). It is worked out again as you type, and every row in it jumps to its line.
+
+- **Checks** as you type, with the line marked in the gutter and the text underlined. For HLS:
+  target duration, EXTINF/URI pairing, version vs. tags, keys and IVs, codecs, groups, live window,
+  program date time drift, ad markers whose planned and actual durations disagree. For DASH:
+  periods, segment templates and timelines (gaps, overlaps), `maxSegmentDuration`, content
+  protection. For ads: required VAST elements, media files, tracking events, wrappers, macros.
+  For subtitles: reading speed, line length and count, overlaps, flicker gaps, numbering, tags.
+- **Panels**: an overview with decoded codecs (`avc1.640028` → H.264 High, Level 4.0) and DRM
+  systems, a bitrate ladder, renditions, a segment-duration chart with ad breaks and
+  discontinuities, an ad-break timeline, VAST tracking beacons on a timeline, and SCTE-35 cues
+  decoded field by field.
+- **Links**: URIs, BaseURLs, expanded `$Number$`/`$Time$` segment templates, keys, ad tags and
+  sidecars are underlined. ⌘-click (or ⌘↩) opens a playlist or manifest in a new tab (fetched from
+  the web when it's remote, relative to where the document came from), plays media, or copies a
+  tracking beacon (BraceBox never fires one).
+- **Preview**: ⌥⌘P plays the playlist as it is in the editor, edits included, with playback
+  statistics; ▶ in the ladder plays one variant. DASH gets a button for the DASH-IF reference
+  player. Subtitles play on a caption stage with the cue timeline, placed as the cue settings say,
+  over a video beside the file with the same name, or one you pick or drop. The cursor follows
+  playback; moving the cursor shows that cue.
+- **Under the cursor**, the status bar explains the tag, attribute, codec, DRM system ID, ISO
+  duration, timestamp, SCTE-35 cue or ad macro you're on.
+- **From the web**: Stream › Open URL… (⇧⌘O) fetches a document with its HTTP response (status,
+  timing, cache and CDN headers, CORS). ⌘R reloads it; Follow Live (⌃⌘R) refetches a live playlist
+  or dynamic MPD on its own schedule and flashes the new lines.
+- **Tools** (Stream menu): Decode Selection (⇧⌘D: SCTE-35, PSSH, JWT, base64, hex, %-encoding),
+  base64 and URL encode/decode, Shift Timings (⌃⌘T, for the selected cues or all), Change Frame
+  Rate, Renumber Cues, convert subtitles to WebVTT, SRT or SBV, make playlist URIs absolute, insert
+  an ad break (CUE-OUT or DATERANGE, with a matching SCTE-35 splice_insert), fill ad macros with test
+  values, follow a VAST wrapper, and New from Template for each of these formats.
+
 Numbers keep their exact text (no float rounding of `12345678901234567890`), and strings keep their
 escapes.
 
@@ -147,7 +185,8 @@ BraceBox checks GitHub Releases for a new version at launch and twice a day. Whe
 downloads the zipped app, checks its SHA-256, that it is BraceBox at the expected version and that
 it's signed by the same signer as the running copy, then swaps it in as BraceBox quits and reopens.
 Documents with unsaved changes ask first; cancel, and the update goes in at the next quit instead.
-That check is BraceBox's only network call.
+Apart from that check, BraceBox goes on the network only when you ask it to: Stream › Open URL…,
+opening or playing a remote link, Reload and Follow Live.
 
 **Settings › About** (also **BraceBox › About BraceBox**) shows the version (with a button that copies
 it for bug reports), the update status and links to the website, source code, issues and the
@@ -183,7 +222,12 @@ Developer commands, all run on the same binary:
 .build/release/BraceBox --check a.json b.txt        # validate files
 .build/release/BraceBox --diff a.json b.json --dump # structural diff in the terminal
 .build/release/BraceBox --selftest sample.json      # edit/undo/save checks (expects "version" and "items[].name")
-.build/release/BraceBox --snapshot a.json out.png [--dark] [--fold] [--search q] [--regex] [--replace r] [--foldline n] [--scroll dy] [--special] [--changes [--savediff]] [--diff b.json] [--theme id] [--font family] [--size n] [--settings [themes|about] [--custom]]
+.build/release/BraceBox --inspect master.m3u8 vast.xml # the Stream Inspector's report in the terminal
+.build/release/BraceBox --lint *.m3u8 *.mpd *.vtt    # problems only; exits 1 on errors
+.build/release/BraceBox --scte35 /DAvAAAA…          # decode a SCTE-35 cue (base64 or hex)
+.build/release/BraceBox --decode <text>             # what Stream › Decode Selection shows
+.build/release/BraceBox --templates dir/            # writes the New from Template documents
+.build/release/BraceBox --snapshot a.json out.png [--inspector|--noinspector] [--line n] [--iscroll dy] [--width w] [--height h] [--dark] [--fold] [--search q] [--regex] [--replace r] [--foldline n] [--scroll dy] [--special] [--changes [--savediff]] [--diff b.json] [--theme id] [--font family] [--size n] [--settings [themes|about] [--custom]]
 ```
 
 © 2026 OK, nice! · Low drama, high five.

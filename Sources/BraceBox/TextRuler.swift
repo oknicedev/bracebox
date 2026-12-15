@@ -7,6 +7,8 @@ final class TextRuler: NSRulerView {
     weak var folding: TextFolding?
     /// Lines changed since the last save: bars at the gutter's edge.
     weak var changes: ChangeTracker?
+    /// Streaming problems by (zero-based) line: a coloured capsule behind the line number.
+    var diagnostics: [Int: StreamProblem.Severity] = [:]
     private var starts: [Int] = [0]
     private var scanned = 0
 
@@ -147,6 +149,14 @@ final class TextRuler: NSRulerView {
             widest = max(widest, size.width)
             let lineEnd = li + 1 < starts.count ? starts[li + 1] - 1 : len
             let changed = changes?.kind(atLine: li)
+            if let sev = diagnostics[li], sev != .info {
+                let color: NSColor = sev == .error ? .systemRed : .systemOrange
+                let pill = NSRect(x: chevronX - 6 - size.width, y: y + (frag.height - size.height) / 2 - 0.5, width: size.width + 6, height: size.height + 1)
+                color.withAlphaComponent(0.22).setFill()
+                NSBezierPath(roundedRect: pill, xRadius: pill.height / 2, yRadius: pill.height / 2).fill()
+                color.setFill()
+                NSBezierPath(ovalIn: NSRect(x: 3, y: y + frag.height / 2 - 2.5, width: 5, height: 5)).fill()
+            }
             // A changed line's number stands out a little, in the text colour.
             label.draw(at: NSPoint(x: chevronX - 3 - size.width, y: y + (frag.height - size.height) / 2),
                        withAttributes: changed == nil ? attrs : changedAttrs(font))

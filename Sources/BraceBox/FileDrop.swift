@@ -182,6 +182,21 @@ final class DropTextView: NSTextView {
         return super.shouldChangeText(inRanges: affectedRanges, replacementStrings: replacementStrings)
     }
 
+    /// ⌘-click: open the link at a character (true if there was one).
+    var linkClick: ((Int) -> Bool)?
+    /// Whether a character is part of a link (for the pointing-hand cursor while ⌘ is down).
+    var isLink: ((Int) -> Bool)?
+
+    private func characterIndex(at p: NSPoint) -> Int? {
+        guard let lm = layoutManager, let tc = textContainer, lm.numberOfGlyphs > 0 else { return nil }
+        let o = textContainerOrigin
+        let q = NSPoint(x: p.x - o.x, y: p.y - o.y)
+        var frac: CGFloat = 0
+        let g = lm.glyphIndex(for: q, in: tc, fractionOfDistanceThroughGlyph: &frac)
+        guard lm.boundingRect(forGlyphRange: NSRange(location: g, length: 1), in: tc).insetBy(dx: -1, dy: 0).contains(q) else { return nil }
+        return lm.characterIndexForGlyph(at: g)
+    }
+
     override func mouseDown(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
         if let f = folding, let r = f.placeholder(at: p) {   // click a ⋯ to unfold it
@@ -189,7 +204,24 @@ final class DropTextView: NSTextView {
             setSelectedRange(NSRange(location: r.location, length: 0))
             return
         }
+        if event.modifierFlags.contains(.command), event.clickCount == 1, let c = characterIndex(at: p), linkClick?(c) == true { return }
         super.mouseDown(with: event)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        if event.modifierFlags.contains(.command), let c = characterIndex(at: convert(event.locationInWindow, from: nil)), isLink?(c) == true {
+            NSCursor.pointingHand.set()
+            return
+        }
+        super.mouseMoved(with: event)
+    }
+
+    override func flagsChanged(with event: NSEvent) {
+        super.flagsChanged(with: event)
+        guard let w = window, isLink != nil else { return }
+        let p = convert(w.mouseLocationOutsideOfEventStream, from: nil)
+        guard visibleRect.contains(p) else { return }
+        if event.modifierFlags.contains(.command), let c = characterIndex(at: p), isLink?(c) == true { NSCursor.pointingHand.set() } else { NSCursor.iBeam.set() }
     }
 
     override func didChangeText() {

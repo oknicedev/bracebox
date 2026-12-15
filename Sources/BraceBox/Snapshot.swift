@@ -57,7 +57,9 @@ enum Snapshot {
         doc.fileURL = url
         doc.makeWindowControllers()
         guard let wc = doc.controller, let w = wc.window else { return 1 }
-        w.setFrame(NSRect(x: 0, y: 0, width: 1000, height: 640), display: false)
+        w.setFrame(NSRect(x: 0, y: 0, width: CGFloat(Double(value("--width") ?? "") ?? 1000), height: CGFloat(Double(value("--height") ?? "") ?? 640)), display: false)
+        if args.contains("--noinspector") { wc.setInspector(shown: false) }
+        if args.contains("--inspector") { wc.setInspector(shown: true) }
         w.contentView?.layoutSubtreeIfNeeded()
         wc.tree.resize()
         if args.contains("--fold") || args.contains("--foldline") {   // line numbers of big files are counted in the background
@@ -120,6 +122,18 @@ enum Snapshot {
         }
                 if let q = value("--search") { wc.searchFor(q) }
         if let r = value("--replace") { wc.showReplace(nil); wc.replaceField.stringValue = r; wc.updateStatus() }
+        if let n = value("--line").flatMap(Int.init) { _ = wc.goTo(line: n); wc.stream.selectionChanged(); wc.updateStatus() }
+        if args.contains("--inspector") || wc.stream.inspectorShown {
+            wc.split.adjustSubviews()
+            w.contentView?.layoutSubtreeIfNeeded()
+            wc.stream.inspector.relayout()
+            if let dy = value("--iscroll").flatMap(Double.init) {
+                let clip = wc.stream.inspector.scroll.contentView
+                clip.scroll(to: NSPoint(x: 0, y: clip.bounds.minY + dy))
+                wc.stream.inspector.scroll.reflectScrolledClipView(clip)
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        }
         w.contentView?.layoutSubtreeIfNeeded()
         if let dy = value("--scroll").flatMap(Double.init) {
             let sv = wc.textScroll.isHidden ? (wc.tree.enclosingScrollView ?? wc.textScroll) : wc.textScroll
@@ -157,7 +171,7 @@ enum Snapshot {
                     let image = NSImage(size: src.size)
                     image.addRepresentation(r)
                     let dst = clip.convert(src, from: doc)
-                    image.draw(in: view.convert(dst, from: clip))
+                    image.draw(in: view.convert(dst, from: clip), from: .zero, operation: .sourceOver, fraction: 1)
                 }
             }
             v.subviews.forEach(paint)
