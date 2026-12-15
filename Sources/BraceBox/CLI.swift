@@ -2,7 +2,7 @@ import AppKit
 
 /// Developer commands, run as `BraceBox --bench <file>` etc. Not shown in the app.
 enum CLI {
-    static let commands: Set<String> = ["--bench", "--diff", "--snapshot", "--check", "--selftest", "--textbench", "--liveshot", "--inspect", "--lint", "--scte35", "--templates", "--decode", "--segment", "--align"]
+    static let commands: Set<String> = ["--bench", "--diff", "--snapshot", "--check", "--selftest", "--textbench", "--liveshot", "--inspect", "--lint", "--scte35", "--templates", "--decode", "--segment", "--align", "--dashplay"]
 
     static func run(_ args: [String]) -> Int32 {
         switch args.first {
@@ -35,6 +35,8 @@ enum CLI {
             return segment(Array(args.dropFirst()))
         case "--align" where args.count >= 2:     // what Stream › HLS › Check Rendition Alignment shows
             return align(args[1])
+        case "--dashplay" where args.count >= 2:   // plays an MPD in the inline DASH player for a while
+            return MainActor.assumeIsolated { dashPlay(Array(args.dropFirst())) }
         case "--scte35" where args.count >= 2:
             let d = SCTE35(text: args[1])
             print(d.report)
@@ -134,6 +136,62 @@ enum CLI {
         let ok = printReport(result.report, name: result.name)
         if args.contains("--dump") { print("\n" + result.dump) }
         return ok ? 0 : 1
+    }
+
+    /// `--dashplay <mpd file|url> [--seconds n] [--seek t] [--level n]`: plays it in the inline
+    /// player, offscreen, and prints the player's state every second (exit 1 if it never plays).
+    @MainActor
+    static func dashPlay(_ args: [String]) -> Int32 {
+        func value(_ flag: String) -> String? { args.firstIndex(of: flag).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
+        NSApplication.shared.setActivationPolicy(.accessory)
+        let url = urlArg(args[0])
+        guard let text = wait({ try? await Remote.fetch(url) }).map({ String(decoding: $0.0, as: UTF8.self) }) else { print("can't read \(url)"); return 1 }
+        var plan = DASHPlan.build(text, base: url)
+        let p = plan
+        plan = wait { var q = p; await q.resolveIndexes(); return q }
+        let card = DASHPlayerCard()
+        let w = NSWindow(contentRect: NSRect(x: -3000, y: 0, width: 420, height: 480), styleMask: [.borderless], backing: .buffered, defer: false)
+        card.frame = NSRect(x: 0, y: 0, width: 420, height: 480)
+        w.contentView?.addSubview(card)
+        w.orderFrontRegardless()
+        card.layoutContent()
+        var errors: [String] = []
+        card.onError = { errors.append($0) }
+        var refreshes = 0
+        card.onNeedMore = { [weak card] in
+            Task { @MainActor in
+                guard let (d, _) = try? await Remote.fetch(url) else { return }
+                card?.update(DASHPlan.build(String(decoding: d, as: UTF8.self), base: url))
+                refreshes += 1
+            }
+        }
+        card.play(plan, label: url.lastPathComponent)
+        let seconds = value("--seconds").flatMap(Double.init) ?? 6
+        var maxTime = 0.0
+        var seeked = false
+        let t0 = Date()
+        while Date().timeIntervalSince(t0) < seconds {
+            RunLoop.main.run(until: Date().addingTimeInterval(1))
+            var st: [String: Any]?
+            card.state { st = $0 }
+            let d = Date().addingTimeInterval(2)
+            while st == nil && Date() < d { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+            guard let s = st else { continue }
+            let time = s["time"] as? Double ?? 0
+            maxTime = max(maxTime, time)
+            print(String(format: "  %4.1fs  t=%.2f  ahead=%.1f  %@×%@  rep=%@  net=%.0f kbps  ready=%@  paused=%@", Date().timeIntervalSince(t0), time, s["ahead"] as? Double ?? 0,
+                         "\(s["width"] ?? 0)", "\(s["height"] ?? 0)", "\(s["rep"] ?? "-")", (s["throughput"] as? Double ?? 0) / 1000, "\(s["readyState"] ?? "?")", "\(s["paused"] ?? "?")"))
+            if let l = value("--level"), time > 0, Date().timeIntervalSince(t0) < 1.5 { card.web.evaluateJavaScript("level = \(l)") }
+            if let t = value("--seek").flatMap(Double.init), !seeked, time > 1 {
+                seeked = true
+                card.web.evaluateJavaScript("v.currentTime = \(t)")
+                print("  seek to \(t)")
+            }
+        }
+        for e in errors { print("  error: \(e)") }
+        if refreshes > 0 { print("  \(refreshes) live refreshes") }
+        print(maxTime > 0.5 ? "played to \(String(format: "%.2f", maxTime)) s" : "didn't play")
+        return maxTime > 0.5 ? 0 : 1
     }
 
     /// `--align <master playlist file|url>`.

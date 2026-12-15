@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Rendition alignment sample (DASH): Stream › Check Rendition Alignment (⌃⌥⌘A), or the
+     inspector's button. Three periods: content, an ad, content again. In the first period the
+     360p Representation drifts off the others' boundaries though the AdaptationSet says
+     segmentAlignment="true", and the audio ends 2 s before the period does. Only the manifest
+     is here, no media. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT2M15S" minBufferTime="PT4S"
+     profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <Period id="content-1" start="PT0S" duration="PT60S">
+    <AdaptationSet contentType="video" mimeType="video/mp4" segmentAlignment="true" startWithSAP="1">
+        <Representation id="1080p" bandwidth="6000000" codecs="avc1.640028" width="1920" height="1080">
+          <SegmentTemplate timescale="1000" presentationTimeOffset="0" initialization="main/init-$RepresentationID$.mp4" media="main/$RepresentationID$-$Time$.m4s">
+            <SegmentTimeline><S t="0" d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/></SegmentTimeline>
+          </SegmentTemplate>
+        </Representation>
+        <Representation id="720p" bandwidth="3000000" codecs="avc1.64001f" width="1280" height="720">
+          <SegmentTemplate timescale="1000" presentationTimeOffset="0" initialization="main/init-$RepresentationID$.mp4" media="main/$RepresentationID$-$Time$.m4s">
+            <SegmentTimeline><S t="0" d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/></SegmentTimeline>
+          </SegmentTemplate>
+        </Representation>
+        <Representation id="360p" bandwidth="800000" codecs="avc1.4d401e" width="640" height="360">
+          <SegmentTemplate timescale="1000" presentationTimeOffset="0" initialization="main/init-$RepresentationID$.mp4" media="main/$RepresentationID$-$Time$.m4s">
+            <SegmentTimeline><S t="0" d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="3600"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4400"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/></SegmentTimeline>
+          </SegmentTemplate>
+        </Representation>
+    </AdaptationSet>
+    <AdaptationSet contentType="audio" mimeType="audio/mp4" lang="en" segmentAlignment="true">
+        <Representation id="aac-en" bandwidth="128000" codecs="mp4a.40.2" audioSamplingRate="48000">
+          <SegmentTemplate timescale="1000" presentationTimeOffset="0" initialization="main/init-$RepresentationID$.mp4" media="main/$RepresentationID$-$Time$.m4s">
+            <SegmentTimeline><S t="0" d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="2000"/></SegmentTimeline>
+          </SegmentTemplate>
+        </Representation>
+    </AdaptationSet>
+  </Period>
+  <Period id="ad-1" start="PT60S" duration="PT15S">
+    <AdaptationSet contentType="video" mimeType="video/mp4" segmentAlignment="true" startWithSAP="1">
+        <Representation id="ad-720p" bandwidth="2500000" codecs="avc1.64001f" width="1280" height="720">
+          <SegmentTemplate timescale="1000" presentationTimeOffset="0" initialization="ad/init-$RepresentationID$.mp4" media="ad/$RepresentationID$-$Time$.m4s">
+            <SegmentTimeline><S t="0" d="5000"/><S d="5000"/><S d="5000"/></SegmentTimeline>
+          </SegmentTemplate>
+        </Representation>
+        <Representation id="ad-360p" bandwidth="700000" codecs="avc1.4d401e" width="640" height="360">
+          <SegmentTemplate timescale="1000" presentationTimeOffset="0" initialization="ad/init-$RepresentationID$.mp4" media="ad/$RepresentationID$-$Time$.m4s">
+            <SegmentTimeline><S t="0" d="5000"/><S d="5000"/><S d="5000"/></SegmentTimeline>
+          </SegmentTemplate>
+        </Representation>
+    </AdaptationSet>
+    <AdaptationSet contentType="audio" mimeType="audio/mp4" lang="en" segmentAlignment="true">
+        <Representation id="ad-aac" bandwidth="128000" codecs="mp4a.40.2" audioSamplingRate="48000">
+          <SegmentTemplate timescale="1000" presentationTimeOffset="0" initialization="ad/init-$RepresentationID$.mp4" media="ad/$RepresentationID$-$Time$.m4s">
+            <SegmentTimeline><S t="0" d="5000"/><S d="5000"/><S d="5000"/></SegmentTimeline>
+          </SegmentTemplate>
+        </Representation>
+    </AdaptationSet>
+  </Period>
+  <Period id="content-2" start="PT75S" duration="PT60S">
+    <AdaptationSet contentType="video" mimeType="video/mp4" segmentAlignment="true" startWithSAP="1">
+        <Representation id="1080p" bandwidth="6000000" codecs="avc1.640028" width="1920" height="1080">
+          <SegmentTemplate timescale="1000" presentationTimeOffset="60000" initialization="main/init-$RepresentationID$.mp4" media="main/$RepresentationID$-$Time$.m4s">
+            <SegmentTimeline><S t="60000" d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/></SegmentTimeline>
+          </SegmentTemplate>
+        </Representation>
+        <Representation id="720p" bandwidth="3000000" codecs="avc1.64001f" width="1280" height="720">
+          <SegmentTemplate timescale="1000" presentationTimeOffset="60000" initialization="main/init-$RepresentationID$.mp4" media="main/$RepresentationID$-$Time$.m4s">
+            <SegmentTimeline><S t="60000" d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/></SegmentTimeline>
+          </SegmentTemplate>
+        </Representation>
+        <Representation id="360p" bandwidth="800000" codecs="avc1.4d401e" width="640" height="360">
+          <SegmentTemplate timescale="1000" presentationTimeOffset="60000" initialization="main/init-$RepresentationID$.mp4" media="main/$RepresentationID$-$Time$.m4s">
+            <SegmentTimeline><S t="60000" d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/></SegmentTimeline>
+          </SegmentTemplate>
+        </Representation>
+    </AdaptationSet>
+    <AdaptationSet contentType="audio" mimeType="audio/mp4" lang="en" segmentAlignment="true">
+        <Representation id="aac-en" bandwidth="128000" codecs="mp4a.40.2" audioSamplingRate="48000">
+          <SegmentTemplate timescale="1000" presentationTimeOffset="60000" initialization="main/init-$RepresentationID$.mp4" media="main/$RepresentationID$-$Time$.m4s">
+            <SegmentTimeline><S t="60000" d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/><S d="4000"/></SegmentTimeline>
+          </SegmentTemplate>
+        </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

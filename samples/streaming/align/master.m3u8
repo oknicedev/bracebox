@@ -1,7 +1,7 @@
 #EXTM3U
 #EXT-X-VERSION:6
 #EXT-X-INDEPENDENT-SEGMENTS
-## Rendition alignment sample: Stream › HLS › Check Rendition Alignment (⌃⌥⌘A), or the
+## Rendition alignment sample: Stream › Check Rendition Alignment (⌃⌥⌘A), or the
 ## inspector's button. 480p drifts off the other variants' boundaries, 360p lacks the
 ## ad break's discontinuity. Only the playlists are here, no media.
 

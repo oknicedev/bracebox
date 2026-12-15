@@ -100,19 +100,27 @@ final class StreamSession: NSObject {
         if let info = doc.remoteInfo { extra.append(httpCard(info, liveAge: following ? 0 : nil)) }
         if syntax == .dash {
             r.cards.removeAll { if case .player = $0 { return true }; return false }
-            let note = NoteCard(title: "Preview", body: "AVFoundation plays HLS, not DASH. The DASH-IF reference player (dash.js) can play this manifest in your browser" + (doc.remoteURL == nil ? " once it's on a web server: open it with Stream › Open URL… first." : "."))
+            let card = inspector.dashCard
+            card.onPlayDocument = { [weak self] in self?.playDASH() }
+            card.onNeedMore = { [weak self] in self?.refreshLiveDASH() }
             if let u = doc.remoteURL, u.scheme?.hasPrefix("http") == true {
-                note.buttonTitle = "Open in dash.js reference player"
-                note.buttonAction = .custom {
+                card.onReference = {
                     var c = URLComponents(string: "https://reference.dashif.org/dash.js/latest/samples/dash-if-reference-player/index.html")!
                     c.queryItems = [URLQueryItem(name: "url", value: u.absoluteString)]
                     if let link = c.url { NSWorkspace.shared.open(link) }
                 }
+            } else {
+                card.onReference = nil
             }
-            extra.insert(note, at: 0)
+            card.hint = doc.baseURL == nil
+                ? "Relative segment URLs need a base: save the MPD next to its media, or open it with Stream › Open URL…"
+                : "Plays the MPD as it is now (edits included) with BraceBox's own MSE player, fetching segments relative to \(doc.baseURL!.isFileURL ? "its folder" : doc.baseURL!.host ?? "its URL"). Clear (unencrypted) fMP4/CMAF: H.264, HEVC, AAC."
+            extra.insert(card, at: 0)
         }
-        if isMasterPlaylist {
-            let n = NoteCard(title: "Rendition alignment", body: "Fetch every variant and rendition and check that their segment boundaries, discontinuities and timelines line up, so players can switch between them cleanly.")
+        if canCheckAlignment {
+            let n = NoteCard(title: "Rendition alignment", body: syntax == .dash
+                ? "Work out every Representation's segments (fetching the segment index of SegmentBase files) and check that they line up within each AdaptationSet and cover their Period, so players can switch cleanly."
+                : "Fetch every variant and rendition and check that their segment boundaries, discontinuities and timelines line up, so players can switch between them cleanly.")
             n.buttonTitle = "Check Rendition Alignment"
             n.buttonAction = .custom { [weak self] in self?.checkAlignment() }
             extra.append(n)
@@ -330,7 +338,47 @@ final class StreamSession: NSObject {
     }
 
     /// ⌥⌘P: plays the document as it is now.
+    /// Plays the MPD in the editor in the inline DASH player.
+    func playDASH() {
+        guard alive, wc.textLoaded, syntax == .dash else { return }
+        let text = tv.string, base = doc.baseURL
+        let label = doc.displayName ?? "manifest.mpd"
+        note("Working out the segments…", for: 20)
+        Task { @MainActor [weak self] in
+            var plan = DASHPlan.build(text, base: base)
+            await plan.resolveIndexes()
+            guard let self, self.alive else { return }
+            self.note(nil)
+            if plan.allReps.allSatisfy({ $0.segments.isEmpty }) {
+                self.note("No playable segments in this MPD" + (base == nil ? " (relative URLs need a base: save it, or open it from its URL)" : ""), for: 6)
+                NSSound.beep()
+                return
+            }
+            self.inspector.dashCard.play(plan, label: label + (plan.dynamic ? " (live)" : ""))
+            self.inspector.reveal(self.inspector.dashCard)
+        }
+    }
+
+    /// Live: the player wants segments past the ones it has. Refetch the MPD when it came from
+    /// the web; otherwise work the text out again (the live edge has moved on with the clock).
+    private var refreshingDASH = false
+    func refreshLiveDASH() {
+        guard alive, !refreshingDASH, wc.textLoaded else { return }
+        refreshingDASH = true
+        let remote = doc.remoteURL, base = doc.baseURL, text = tv.string
+        Task { @MainActor [weak self] in
+            var current = text
+            if let remote, let (data, _) = try? await Remote.fetch(remote) { current = String(decoding: data, as: UTF8.self) }
+            let plan = DASHPlan.build(current, base: remote ?? base)
+            guard let self else { return }
+            self.refreshingDASH = false
+            guard self.alive else { return }
+            self.inspector.dashCard.update(plan)
+        }
+    }
+
     func playDocument() {
+        if syntax == .dash { playDASH(); return }
         switch syntax {
         case .m3u8:
             let base = doc.baseURL
@@ -561,10 +609,11 @@ final class StreamSession: NSObject {
     }
 
     var isMasterPlaylist: Bool { alive && syntax == .m3u8 && wc.textLoaded && (tv.string.contains("#EXT-X-STREAM-INF") || tv.string.contains("#EXT-X-MEDIA:")) }
+    var canCheckAlignment: Bool { isMasterPlaylist || (alive && syntax == .dash && wc.textLoaded) }
 
     /// Fetches every variant and rendition and checks their segments line up.
     func checkAlignment() {
-        guard isMasterPlaylist else { NSSound.beep(); note("Rendition alignment needs an HLS master playlist"); return }
+        guard canCheckAlignment else { NSSound.beep(); note("Rendition alignment needs an HLS master playlist or a DASH MPD"); return }
         let text = tv.string
         let base = doc.baseURL
         note("Fetching every rendition…", for: 60)
@@ -573,7 +622,7 @@ final class StreamSession: NSObject {
             let r = await RenditionAlignment.run(text, base: base)
             guard let self, self.alive else { return }
             self.note(nil)
-            let name = self.doc.displayName ?? "master.m3u8"
+            let name = self.doc.displayName ?? "manifest"
             self.inspector.showTool("Rendition alignment", report: r, buttons: [
                 ("Check Again", .custom { [weak self] in self?.checkAlignment() }),
                 ("Open as Text", .custom { [weak self] in self?.wc.openInNewTab(CLI.describe(r, name: name), syntax: nil) }),
@@ -589,9 +638,9 @@ final class StreamSession: NSObject {
             item.state = following ? .on : .off
             return following || canFollow
         case #selector(DocWindowController.openLinkAtCursor(_:)): return wc.textLoaded && link(at: tv.selectedRange().location) != nil
-        case #selector(DocWindowController.playStreamDocument(_:)): return isStreaming && syntax != .dash
+        case #selector(DocWindowController.playStreamDocument(_:)): return isStreaming
         case #selector(DocWindowController.inspectSegmentAtCursor(_:)): return segmentAtCursor != nil
-        case #selector(DocWindowController.checkRenditionAlignment(_:)): return isMasterPlaylist
+        case #selector(DocWindowController.checkRenditionAlignment(_:)): return canCheckAlignment
         default: return true
         }
     }
@@ -602,5 +651,6 @@ final class StreamSession: NSObject {
         stopFollowing(reason: nil)
         inspector.playerCard.stop()
         inspector.stageCard.detachVideo()
+        if inspector.cards.contains(where: { $0 is DASHPlayerCard }) { inspector.dashCard.stop() }
     }
 }

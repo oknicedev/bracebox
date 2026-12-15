@@ -122,17 +122,27 @@ button). It is worked out again as you type, and every row in it jumps to its li
   against the document: actual duration vs. EXTINF, codec vs. CODECS, key ID vs. `default_KID`,
   keyframe vs. `EXT-X-INDEPENDENT-SEGMENTS`. A whole MP4 is read up to its first 4 MB, which also
   tells you whether it's fast-start.
-- **Rendition alignment**: on a master playlist, Check Rendition Alignment (the inspector's button,
-  or ⌃⌥⌘A) fetches every variant and rendition and lays them on one timeline. VOD: segment
-  boundaries that don't line up with the reference variant, discontinuities that are missing or
-  elsewhere, and total durations. Live: program date times of the same media sequence number, the
-  live edge each rendition is at, and media and discontinuity sequence numbers. Audio segments sized
-  to whole AAC frames aren't flagged.
+- **Rendition alignment**: on an HLS master playlist or a DASH MPD, Check Rendition Alignment (the
+  inspector's button, or ⌃⌥⌘A) lays every rendition on one timeline. HLS: it fetches every variant
+  and rendition; for VOD it checks segment boundaries against the reference variant, discontinuities
+  that are missing or elsewhere, and total durations; for live, program date times of the same
+  media sequence number, the live edge each rendition is at, and media and discontinuity sequence
+  numbers. DASH: every Representation's segments come from the MPD (SegmentTemplate with a
+  SegmentTimeline or a duration, SegmentList, or the sidx of a SegmentBase file, fetched), across
+  all Periods. Boundaries are compared within each AdaptationSet (an error when it claims
+  `segmentAlignment="true"`), each Representation is checked to cover its Period
+  (`presentationTimeOffset` included), and in a live MPD the live edges are compared. Audio segments
+  sized to whole AAC frames aren't flagged.
 - **Preview**: ⌥⌘P plays the playlist as it is in the editor, edits included, with playback
-  statistics; ▶ in the ladder plays one variant. DASH gets a button for the DASH-IF reference
-  player. Subtitles play on a caption stage with the cue timeline, placed as the cue settings say,
-  over a video beside the file with the same name, or one you pick or drop. The cursor follows
-  playback; moving the cursor shows that cue.
+  statistics; ▶ in the ladder plays one variant. DASH plays inline too, in BraceBox's own Media
+  Source Extensions player. It plays the MPD as edited (SegmentTemplate, SegmentTimeline,
+  SegmentList, SegmentBase, several Periods, live), picks a Representation by throughput or as you
+  choose, lets you switch audio language, and shows the buffer, network rate and switches. Segments
+  are fetched by BraceBox itself, so local files and servers without CORS headers work. It plays
+  clear fMP4/CMAF, not encrypted streams. For a remote MPD there's also a button for the DASH-IF
+  reference player. Subtitles play on a caption stage with the cue timeline, placed as the cue
+  settings say, over a video beside the file with the same name, or one you pick or drop. The
+  cursor follows playback; moving the cursor shows that cue.
 - **Under the cursor**, the status bar explains the tag, attribute, codec, DRM system ID, ISO
   duration, timestamp, SCTE-35 cue or ad macro you're on.
 - **From the web**: Stream › Open URL… (⇧⌘O) fetches a document with its HTTP response (status,
@@ -244,7 +254,8 @@ Developer commands, all run on the same binary:
 .build/release/BraceBox --decode <text>             # what Stream › Decode Selection shows
 .build/release/BraceBox --segment <file|url>        # the segment inspector [--init i] [--expect s] [--dump]
 .build/release/BraceBox --segment list.m3u8 --line n  # …on the segment at that line, in context
-.build/release/BraceBox --align master.m3u8|url     # the rendition alignment check (exit 1 on errors)
+.build/release/BraceBox --align master.m3u8|mpd|url # the rendition alignment check, HLS or DASH (exit 1 on errors)
+.build/release/BraceBox --dashplay a.mpd [--seconds n] [--seek t] [--level n]  # plays it in the inline DASH player, offscreen
 .build/release/BraceBox --templates dir/            # writes the New from Template documents
 .build/release/BraceBox --snapshot a.json out.png [--inspector|--noinspector] [--line n] [--tool segment|align] [--iscroll dy] [--width w] [--height h] [--dark] [--fold] [--search q] [--regex] [--replace r] [--foldline n] [--scroll dy] [--special] [--changes [--savediff]] [--diff b.json] [--theme id] [--font family] [--size n] [--settings [themes|about] [--custom]]
 ```

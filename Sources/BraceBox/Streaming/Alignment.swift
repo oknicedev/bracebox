@@ -143,6 +143,7 @@ enum RenditionAlignment {
     // MARK: Check
 
     static func run(_ text: String, base: URL?) async -> StreamReport {
+        if text.contains("<MPD") { return await runDASH(text, base: base) }
         var r = StreamReport()
         r.title = "Rendition alignment"
         var list = renditions(text, base: base)
@@ -283,7 +284,7 @@ enum RenditionAlignment {
     }
 
     /// Segment start times after the first.
-    private static func boundaries(_ p: MediaPlaylist) -> [Double] {
+    static func boundaries(_ p: MediaPlaylist) -> [Double] {
         var t = 0.0
         var out: [Double] = []
         for d in p.durations.dropLast() { t += d; out.append(t) }
@@ -301,7 +302,7 @@ enum RenditionAlignment {
     }
 
     /// Distance to the nearest value in a sorted array.
-    private static func nearest(_ x: Double, in sorted: [Double]) -> Double {
+    static func nearest(_ x: Double, in sorted: [Double]) -> Double {
         guard !sorted.isEmpty else { return .infinity }
         var lo = 0, hi = sorted.count - 1
         while lo < hi {
@@ -394,7 +395,7 @@ enum RenditionAlignment {
         r.cards.insert(.lanes(title: usePDT ? "Live windows (by program date time)" : "Live windows (by media sequence)", lanes: lanes, focus: focus), at: 0)
     }
 
-    private static func kindName(_ k: StreamKit.Media) -> String {
+    static func kindName(_ k: StreamKit.Media) -> String {
         switch k { case .video: return "video"; case .audio: return "audio"; case .text: return "subtitles"; case .other: return "other" }
     }
 }
