@@ -7,6 +7,7 @@ extension NSToolbarItem.Identifier {
     static let search = Self("search")
     static let fileSidebar = Self("fileSidebar")
     static let saveState = Self("saveState")
+    static let streamInspector = Self("streamInspector")
 }
 
 extension Notification.Name {
@@ -28,9 +29,9 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     var doc: JSONDocument { document as! JSONDocument }
 
     let tree = TreeView(frame: NSRect(x: 0, y: 0, width: 400, height: 400))
-    private let treeScroll = NSScrollView()
+    private let treeScroll = EdgeRevealScrollView()
     private var gutter: Gutter!
-    let textScroll = NSScrollView()
+    let textScroll = EdgeRevealScrollView()
     private(set) var textView: NSTextView!
     private(set) var textRuler: TextRuler!
     /// Lines changed since the last save (the gutter's bars) and the toolbar pill that sums them up.
@@ -41,7 +42,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     private(set) var savedDiff: TextDiffWindowController?
     let folding = TextFolding()
     private let textUndo = UndoManager()
-    private var textLoaded = false
+    private(set) var textLoaded = false
     private var textChanged = false
     private var textValid: Bool?
     private var liveError: (message: String, line: Int, column: Int)?
@@ -83,6 +84,10 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     private let tint = TintView(color: .clear)
     /// For untitled documents: the folder the sidebar shows (inherited from the tab it came from).
     var sidebarFolderHint: URL?
+    /// Streaming: the inspector, link underlines, lens, reload/follow (see StreamSession).
+    private(set) lazy var stream = StreamSession(self)
+    /// Text typed since it was loaded (or last checked as JSON).
+    var hasUnsavedText: Bool { textChanged }
 
     init() {
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 740),
@@ -176,6 +181,9 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         textScroll.rulersVisible = true
         folding.textView = tv
         tv.pasteFilter = { [weak self] in self?.prettyPaste($0) }
+        tv.linkClick = { [weak self] in self?.stream.clickLink(at: $0) ?? false }
+        tv.isLink = { [weak self] in self?.stream.link(at: $0) != nil }
+        w.acceptsMouseMovedEvents = true
         layout.delegate = folding
         layout.folding = folding
         tv.folding = folding
@@ -374,7 +382,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     // MARK: Toolbar
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.fileSidebar, .fold, .compare, .flexibleSpace, .search, .saveState]
+        [.fileSidebar, .fold, .compare, .flexibleSpace, .search, .saveState, .streamInspector]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -429,6 +437,15 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             item.isBordered = true
             item.target = self
             item.action = #selector(toggleFileSidebar(_:))
+            return item
+        case .streamInspector:
+            let item = NSToolbarItem(itemIdentifier: id)
+            item.image = symbol("sidebar.right", "Stream Inspector")
+            item.label = "Inspector"
+            item.toolTip = "Show or hide the Stream Inspector (⌘I)"
+            item.isBordered = true
+            item.target = self
+            item.action = #selector(toggleStreamInspector(_:))
             return item
         case .compare:
             let item = NSToolbarItem(itemIdentifier: id)
@@ -499,6 +516,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         if !query.isEmpty { runSearch(jump: false) }
         updateErrorBar()
         updateStatus()
+        if text { stream.documentChanged() }
         DispatchQueue.main.async { [weak self] in
             guard let self, self.document != nil else { return }
             self.pinLeftEdges(); self.updateHighlighting(now: true)
@@ -979,12 +997,18 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         colored = IndexSet()
         if doc.syntax != nil { updateHighlighting() } else { highlightVisibleJSON() }
         if !query.isEmpty { scheduleSearch(jump: false) }
+        stream.textChanged()
     }
 
     func textViewDidChangeSelection(_ notification: Notification) {
         guard !statusWork else { return }
         statusWork = true
-        DispatchQueue.main.async { self.statusWork = false; self.updateStatus() }
+        DispatchQueue.main.async {
+            self.statusWork = false
+            guard self.document != nil else { return }
+            self.updateStatus()
+            self.stream.selectionChanged()
+        }
     }
 
     private var highlightWork: DispatchWorkItem?
@@ -1022,6 +1046,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         case .diff: DiffFileHighlighter.apply(to: textView, theme: t)
         default: CodeHighlighter.apply(to: textView, theme: t, syntax: syntax)
         }
+        stream.decorate()
     }
 
     /// Colors the JSON on screen (plus half a screen either side). Called on scroll, edits and resize.
@@ -1607,7 +1632,20 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             right = "\(size)   ·   \(m.totalLines.formatted()) lines   ·   saves with \(doc.style.label)"
             if doc.loadSeconds > 0.05 { right += String(format: "   ·   opened in %.2f s", doc.loadSeconds) }
         }
+        if doc.mode == .text, textLoaded {
+            if let lens = stream.lens() { left += "   ·   " + lens }
+            if let n = stream.statusNote { right = n }
+            else if stream.following { right = "● Following live" + (right.isEmpty ? "" : "   ·   " + right) }
+            else if query.isEmpty, let r = stream.report, !r.problems.isEmpty {
+                let e = r.problems.filter { $0.severity == .error }.count, w = r.problems.filter { $0.severity == .warning }.count
+                var parts: [String] = []
+                if e > 0 { parts.append("\(e) error\(e == 1 ? "" : "s")") }
+                if w > 0 { parts.append("\(w) warning\(w == 1 ? "" : "s")") }
+                if !parts.isEmpty { right = parts.joined(separator: ", ") + "   ·   " + right }
+            }
+        }
         pathLabel.stringValue = left
+        pathLabel.toolTip = left.count > 60 ? left : nil
         infoLabel.stringValue = right
         (searchField as? CountingSearchField)?.countText = searchCountText
         updateFindUI()
@@ -1717,6 +1755,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         textRuler.needsDisplay = true
         gutter.needsDisplay = true
         tree.needsDisplay = true
+        stream.inspector.applyTheme()
         updateHighlighting(now: true)
     }
 
@@ -1799,9 +1838,56 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         pinLeftEdges()
     }
 
-    func splitView(_ splitView: NSSplitView, constrainMinCoordinate proposedMinimumPosition: CGFloat, ofSubviewAt dividerIndex: Int) -> CGFloat { 150 }
+    private func isInspectorDivider(_ i: Int) -> Bool {
+        let v = split.arrangedSubviews
+        return i + 1 < v.count && v[i + 1] === stream.inspector
+    }
+
+    func splitView(_ splitView: NSSplitView, constrainMinCoordinate proposedMinimumPosition: CGFloat, ofSubviewAt dividerIndex: Int) -> CGFloat {
+        if isInspectorDivider(dividerIndex) {
+            let left = sidebar.superview === split ? sidebar.frame.maxX : 0
+            return max(left + 320, splitView.bounds.width - 760)
+        }
+        return 150
+    }
     func splitView(_ splitView: NSSplitView, constrainMaxCoordinate proposedMaximumPosition: CGFloat, ofSubviewAt dividerIndex: Int) -> CGFloat {
-        min(480, splitView.bounds.width - 320)
+        if isInspectorDivider(dividerIndex) { return splitView.bounds.width - 300 }
+        let right = stream.inspectorShown ? stream.inspector.frame.width : 0
+        return min(480, splitView.bounds.width - 320 - right)
+    }
+
+    /// The inspector's divider takes its grab area from the inspector's side only, so it never
+    /// covers the editor's scroller on its left.
+    func splitView(_ splitView: NSSplitView, effectiveRect proposedEffectiveRect: NSRect, forDrawnRect drawnRect: NSRect, ofDividerAt dividerIndex: Int) -> NSRect {
+        guard isInspectorDivider(dividerIndex) else { return proposedEffectiveRect }
+        return NSRect(x: drawnRect.minX, y: drawnRect.minY, width: drawnRect.width + 5, height: drawnRect.height)
+    }
+
+    // MARK: Stream Inspector
+
+    @objc func toggleStreamInspector(_ sender: Any?) { setInspector(shown: !stream.inspectorShown) }
+
+    /// Adds the inspector to the right of the editor, or takes it away (as the sidebar).
+    func setInspector(shown: Bool) {
+        let ins = stream.inspector
+        guard shown != (ins.superview === split) else { stream.inspectorShown = shown; return }
+        stream.inspectorShown = shown
+        if shown {
+            let width = min(stream.inspectorWidth, max(300, split.bounds.width - 420 - (sidebar.superview === split ? sidebar.frame.width : 0)))
+            ins.frame = NSRect(x: split.bounds.width - width, y: 0, width: width, height: split.bounds.height)
+            split.addArrangedSubview(ins)
+            let n = split.arrangedSubviews.count
+            split.setHoldingPriority(.defaultLow + 5, forSubviewAt: n - 1)
+            split.adjustSubviews()
+            split.setPosition(split.bounds.width - width - split.dividerThickness, ofDividerAt: n - 2)
+            stream.showReport()
+        } else {
+            if ins.frame.width >= 280 { stream.inspectorWidth = ins.frame.width }
+            split.removeArrangedSubview(ins)
+            ins.removeFromSuperview()
+            split.adjustSubviews()
+        }
+        pinLeftEdges()
     }
 
     /// ⌘T and the tab bar's + button: a new untitled document in a tab of this window.
@@ -1815,6 +1901,15 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         window?.addTabbedWindow(nw, ordered: .above)
         nw.makeKeyAndOrderFront(nil)
     }
+    func windowWillClose(_ notification: Notification) { stream.close() }
+
+    @objc func reloadRemote(_ sender: Any?) { stream.reload() }
+    @objc func toggleFollowLive(_ sender: Any?) { stream.toggleFollow() }
+    @objc func playStreamDocument(_ sender: Any?) { stream.playDocument() }
+    @objc func openLinkAtCursor(_ sender: Any?) {
+        guard textLoaded, stream.clickLink(at: textView.selectedRange().location) else { NSSound.beep(); return }
+    }
+
     func windowDidResignKey(_ notification: Notification) {
         tree.needsDisplay = true
         (textView as? DropTextView)?.focusChanged()
@@ -1870,8 +1965,11 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             return barOpen && canReplace
         case #selector(showError(_:)):
             return currentError != nil
-        default:
+        case #selector(toggleStreamInspector(_:)):
+            item.title = stream.inspectorShown ? "Hide Stream Inspector" : "Show Stream Inspector"
             return true
+        default:
+            return validateStreamTool(item) ?? stream.validate(item)
         }
     }
 }
@@ -1896,6 +1994,61 @@ extension TextRuler {
         var probe = 0
         while lineIndex(of: probe) < index && probe < len { probe = min(len, probe + (1 << 18)) }
         return lineStart(min(index, lineIndex(of: probe)))
+    }
+}
+
+/// A scroll view whose overlay scrollers come back, and stay, while the pointer is near the right
+/// (or bottom) edge. macOS fades overlay scrollers about a second after scrolling stops; in a long
+/// document that's often before the pointer gets there to grab one.
+final class EdgeRevealScrollView: NSScrollView {
+    /// How close to the edge (in points) counts as reaching for the scroller.
+    static let reach: CGFloat = 28
+    private lazy var watcher = EdgeWatcher(owner: self)
+    private var area: NSTrackingArea?
+
+    private final class EdgeWatcher: NSResponder {
+        unowned let owner: EdgeRevealScrollView
+        private var last: TimeInterval = 0
+        init(owner: EdgeRevealScrollView) { self.owner = owner; super.init() }
+        required init?(coder: NSCoder) { fatalError() }
+        override func mouseEntered(with event: NSEvent) { check(event) }
+        override func mouseMoved(with event: NSEvent) { check(event) }
+        private func check(_ event: NSEvent) {
+            guard owner.scrollerStyle == .overlay, NSEvent.pressedMouseButtons == 0 else { return }
+            let p = owner.convert(event.locationInWindow, from: nil)
+            let b = owner.bounds
+            let nearRight = owner.hasVerticalScroller && p.x >= b.maxX - EdgeRevealScrollView.reach
+            let nearBottom = owner.hasHorizontalScroller && (owner.isFlipped ? p.y >= b.maxY - EdgeRevealScrollView.reach : p.y <= b.minY + EdgeRevealScrollView.reach)
+            guard nearRight || nearBottom else { return }
+            // Re-flash at most a few times a second: each flash restarts the fade timer.
+            let now = ProcessInfo.processInfo.systemUptime
+            guard now - last > 0.25 else { return }
+            last = now
+            owner.flashScrollers()
+        }
+    }
+
+    /// With overlay scrollers AppKit shows only the scroller of the axis that's moving, so a scroll
+    /// that drifts sideways brings up the horizontal one and fades the vertical one. Show both
+    /// whenever the view scrolls, so the vertical one is there to grab.
+    private var lastFlash: TimeInterval = 0
+    override func reflectScrolledClipView(_ cView: NSClipView) {
+        super.reflectScrolledClipView(cView)
+        guard scrollerStyle == .overlay, hasVerticalScroller, hasHorizontalScroller, window != nil,
+              let doc = documentView, doc.frame.height > cView.bounds.height else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastFlash > 0.2 else { return }
+        lastFlash = now
+        flashScrollers()
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let area { removeTrackingArea(area) }
+        let a = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect],
+                               owner: watcher, userInfo: nil)
+        addTrackingArea(a)
+        area = a
     }
 }
 

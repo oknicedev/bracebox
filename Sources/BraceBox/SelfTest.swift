@@ -443,8 +443,25 @@ enum SelfTest {
         pv.makeWindowControllers()
         pv.controller!.window?.layoutIfNeeded()
         let hlsColored = pv.controller!.textView.layoutManager?.temporaryAttribute(.foregroundColor, atCharacterIndex: 0, effectiveRange: nil) != nil
-        check(pv.isPlainText && pv.syntax == .m3u8 && pv.controller!.statusInfo == "HLS Playlist" && !pv.controller!.errorBannerVisible && hlsColored,
+        check(pv.isPlainText && pv.syntax == .m3u8 && pv.controller!.statusInfo.hasSuffix("HLS Playlist") && !pv.controller!.errorBannerVisible && hlsColored,
               "an .m3u8 opens as a highlighted HLS Playlist")
+
+        // Streaming tools.
+        do {
+            let srt = "1\n00:00:01,000 --> 00:00:02,500\nHello\n\n3\n00:00:03,000 --> 00:00:04,000\n<i>World</i>\n"
+            let shifted = SubtitleAnalyzer.retime(srt, syntax: .srt) { $0 + 1.5 }
+            check(shifted.contains("00:00:02,500 --> 00:00:04,000") && shifted.contains("00:00:04,500 --> 00:00:05,500"), "subtitles: Shift Timings moves every cue")
+            check(SubtitleAnalyzer.renumber(srt).contains("\n2\n00:00:03,000"), "subtitles: Renumber Cues fixes a skipped number")
+            let vtt = SubtitleAnalyzer.convert(srt, from: .srt, to: .webvtt)
+            check(vtt.hasPrefix("WEBVTT") && vtt.contains("00:00:01.000 --> 00:00:02.500") && vtt.contains("<i>World</i>"), "subtitles: SRT converts to WebVTT")
+            let b64 = SCTE35.spliceInsert(eventID: 42, out: true, duration: 30)
+            let d = SCTE35(text: b64)
+            check(d.error == nil && d.summary.contains("splice_insert") && d.summary.contains("30"), "SCTE-35: a built splice_insert decodes (CRC ok): \(d.summary)")
+            check(!AdAnalyzer.fillMacros("https://a.test/t?cb=[CACHEBUSTING]").contains("[CACHEBUSTING]"), "ads: Fill Macros replaces [CACHEBUSTING]")
+            let r = StreamAnalyzer.report(for: "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:6.0,\na.ts\n#EXT-X-ENDLIST\n" as NSString, syntax: .m3u8)
+            check(r?.problems.contains { $0.severity == .error && $0.line == 2 } == true, "HLS: a segment longer than the target duration is an error on its line")
+            check(DocWindowController.decode(b64)?.title.hasPrefix("SCTE-35") == true, "Decode Selection recognises SCTE-35")
+        }
         pv.close()
         let pd = JSONDocument()
         try! pd.read(from: pdir.appendingPathComponent("change.patch"), ofType: "public.patch-file")

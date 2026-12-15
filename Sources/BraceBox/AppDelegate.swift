@@ -80,6 +80,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         doc.showWindows()
     }
 
+    @objc func newFromTemplate(_ sender: NSMenuItem) {
+        guard StreamTemplates.all.indices.contains(sender.tag) else { return }
+        let t = StreamTemplates.all[sender.tag]
+        let doc = JSONDocument()
+        doc.load(ByteStore(Array(t.text.utf8)), started: CFAbsoluteTimeGetCurrent(), plainText: true)
+        doc.setLanguage(json: false, syntax: t.syntax, text: t.text)
+        NSDocumentController.shared.addDocument(doc)
+        doc.makeWindowControllers()
+        if let w = NSApp.keyWindow, Settings.openInTabs, let nw = doc.controller?.window, w.tabbingIdentifier == nw.tabbingIdentifier {
+            w.addTabbedWindow(nw, ordered: .above)
+        }
+        doc.showWindows()
+    }
+
+    /// File › Open URL…: fetches a playlist, manifest, ad response or subtitle file into a tab.
+    @objc func openStreamURL(_ sender: Any?) {
+        let a = NSAlert()
+        a.messageText = "Open URL"
+        a.informativeText = "A playlist, manifest, VAST/VMAP tag, subtitle file — anything text. Relative links in it then resolve against the URL, and Reload and Follow Live fetch it again."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 420, height: 24))
+        field.placeholderString = "https://example.com/master.m3u8"
+        if let clip = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           clip.hasPrefix("http"), !clip.contains("\n"), URL(string: clip) != nil { field.stringValue = clip }
+        a.accessoryView = field
+        a.addButton(withTitle: "Open")
+        a.addButton(withTitle: "Cancel")
+        a.window.initialFirstResponder = field
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        var s = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !s.contains("://") { s = "https://" + s }
+        guard let url = URL(string: s), url.host != nil else { NSSound.beep(); return }
+        let wc = (NSApp.keyWindow?.windowController as? DocWindowController)
+        StreamSession.fetchAndOpen(url, from: NSApp.keyWindow, session: wc?.stream)
+    }
+
     @objc func compareFiles(_ sender: Any?) {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
@@ -147,6 +182,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         ⌘3  plain text (no JSON checking)    ⌘+ / ⌘−  text size
         ⇧⌘K  compare with a file    ⌥⌘↑ / ⌥⌘↓  previous / next difference
         Drop a file on a window to open it; hold ⌥ to compare with it.
+
+        Streaming (playlists, manifests, VAST/VMAP, subtitles)
+        ⌘I  Stream Inspector    ⇧⌘O  open a URL    ⌘R  reload    ⌃⌘R  follow live
+        ⌘-click or ⌘↩  open the link (variant, segment, key, ad tag, sidecar)
+        ⌥⌘P  play in the preview    ⇧⌘D  decode (SCTE-35, PSSH, JWT, base64, hex, %)
+        ⌃⌘T  shift subtitle timings
         """
         a.runModal()
     }
@@ -211,6 +252,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             item("Save", #selector(NSDocument.save(_:)), "s"),
             item("Save As…", #selector(NSDocument.saveAs(_:)), "s", [.command, .shift]),
             item("Revert to Saved", #selector(NSDocument.revertToSaved(_:)), ""),
+        ])
+
+        func nested(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
+            let m = NSMenu(title: title)
+            items.forEach(m.addItem)
+            let host = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            host.submenu = m
+            return host
+        }
+        _ = submenu("Stream", [
+            item("Show Stream Inspector", #selector(DocWindowController.toggleStreamInspector(_:)), "i"),
+            .separator(),
+            item("Open URL…", #selector(openStreamURL(_:)), "o", [.command, .shift]),
+            item("Reload from URL", #selector(DocWindowController.reloadRemote(_:)), "r"),
+            item("Follow Live", #selector(DocWindowController.toggleFollowLive(_:)), "r", [.command, .control]),
+            .separator(),
+            item("Open Link at Cursor", #selector(DocWindowController.openLinkAtCursor(_:)), "\r"),
+            item("Play in Preview", #selector(DocWindowController.playStreamDocument(_:)), "p", [.command, .option]),
+            .separator(),
+            item("Decode Selection", #selector(DocWindowController.decodeSelection(_:)), "d", [.command, .shift]),
+            nested("Encode", [
+                item("Base64 Encode", #selector(DocWindowController.base64EncodeSelection(_:))),
+                item("Base64 Decode", #selector(DocWindowController.base64DecodeSelection(_:))),
+                item("URL Encode", #selector(DocWindowController.urlEncodeSelection(_:))),
+                item("URL Decode", #selector(DocWindowController.urlDecodeSelection(_:))),
+            ]),
+            .separator(),
+            nested("Subtitles", [
+                item("Shift Timings…", #selector(DocWindowController.shiftTimings(_:)), "t", [.command, .control]),
+                item("Change Frame Rate…", #selector(DocWindowController.changeFrameRate(_:))),
+                item("Renumber Cues", #selector(DocWindowController.renumberCues(_:))),
+                .separator(),
+                item("Convert to WebVTT", #selector(DocWindowController.convertSubtitles(_:)), tag: 0),
+                item("Convert to SRT", #selector(DocWindowController.convertSubtitles(_:)), tag: 1),
+                item("Convert to SBV", #selector(DocWindowController.convertSubtitles(_:)), tag: 2),
+            ]),
+            nested("HLS", [
+                item("Make URIs Absolute", #selector(DocWindowController.makeURIsAbsolute(_:))),
+                item("Insert Ad Break (CUE-OUT)…", #selector(DocWindowController.insertAdBreak(_:)), tag: 0),
+                item("Insert Ad Break (DATERANGE)…", #selector(DocWindowController.insertAdBreak(_:)), tag: 1),
+                item("Insert CUE-IN", #selector(DocWindowController.insertCueIn(_:))),
+            ]),
+            nested("Ads", [
+                item("Fill Macros with Test Values", #selector(DocWindowController.fillMacros(_:))),
+                item("Follow Wrapper", #selector(DocWindowController.followWrapper(_:))),
+            ]),
+            .separator(),
+            nested("New from Template", StreamTemplates.all.enumerated().map { item($0.element.title, #selector(newFromTemplate(_:)), tag: $0.offset) }),
         ])
 
         let find = NSMenuItem(title: "Find", action: nil, keyEquivalent: "")

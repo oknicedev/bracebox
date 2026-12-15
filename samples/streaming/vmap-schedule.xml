@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<vmap:VMAP xmlns:vmap="http://www.iab.net/videosuite/vmap" version="1.0">
+  <vmap:AdBreak timeOffset="start" breakType="linear" breakId="preroll">
+    <vmap:AdSource id="preroll-ad-1" allowMultipleAds="false" followRedirects="true">
+      <vmap:AdTagURI templateType="vast3"><![CDATA[https://pubads.g.doubleclick.net/gampad/ads?sz=640x480&iu=/124319096/external/single_ad_samples&ciu_szs=300x250&impl=s&gdfp_req=1&env=vp&output=vast&unviewed_position_start=1&cust_params=deployment%3Ddevsite%26sample_ct%3Dlinear&correlator=[CACHEBUSTING]]]></vmap:AdTagURI>
+    </vmap:AdSource>
+    <vmap:TrackingEvents>
+      <vmap:Tracking event="breakStart"><![CDATA[https://example.com/vmap/breakStart?b=preroll]]></vmap:Tracking>
+      <vmap:Tracking event="breakEnd"><![CDATA[https://example.com/vmap/breakEnd?b=preroll]]></vmap:Tracking>
+    </vmap:TrackingEvents>
+  </vmap:AdBreak>
+  <vmap:AdBreak timeOffset="00:10:00.000" breakType="linear" breakId="midroll-1">
+    <vmap:AdSource id="midroll-1-ad" allowMultipleAds="true" followRedirects="true">
+      <vmap:VASTAdData>
+        <VAST version="3.0">
+          <Ad id="mid1" sequence="1">
+            <InLine>
+              <AdSystem>Sample</AdSystem>
+              <AdTitle>Mid-roll spot A</AdTitle>
+              <Impression><![CDATA[https://example.com/imp?ad=mid1&cb=[CACHEBUSTING]]]></Impression>
+              <Creatives>
+                <Creative>
+                  <Linear>
+                    <Duration>00:00:15</Duration>
+                    <TrackingEvents>
+                      <Tracking event="start"><![CDATA[https://example.com/t/start?ad=mid1]]></Tracking>
+                      <Tracking event="complete"><![CDATA[https://example.com/t/complete?ad=mid1]]></Tracking>
+                    </TrackingEvents>
+                    <MediaFiles>
+                      <MediaFile delivery="progressive" type="video/mp4" width="1280" height="720" bitrate="1800"><![CDATA[https://iab-publicfiles.s3.amazonaws.com/vast/VAST-4.0-Short-Intro.mp4]]></MediaFile>
+                    </MediaFiles>
+                  </Linear>
+                </Creative>
+              </Creatives>
+            </InLine>
+          </Ad>
+          <Ad id="mid2" sequence="2">
+            <Wrapper>
+              <AdSystem>Sample SSP</AdSystem>
+              <VASTAdTagURI><![CDATA[https://raw.githubusercontent.com/InteractiveAdvertisingBureau/VAST_Samples/master/VAST%204.2%20Samples/Inline_Simple.xml]]></VASTAdTagURI>
+              <Impression><![CDATA[https://example.com/imp?ad=mid2]]></Impression>
+            </Wrapper>
+          </Ad>
+        </VAST>
+      </vmap:VASTAdData>
+    </vmap:AdSource>
+  </vmap:AdBreak>
+  <vmap:AdBreak timeOffset="50%" breakType="linear" breakId="midroll-2">
+    <vmap:AdSource id="midroll-2-ad">
+      <vmap:AdTagURI templateType="vast4"><![CDATA[https://ads.example.com/vast?pod=2&dur=[BREAKMAXDURATION]&gdpr=[GDPRCONSENT]]]></vmap:AdTagURI>
+    </vmap:AdSource>
+  </vmap:AdBreak>
+  <vmap:AdBreak timeOffset="end" breakType="linear" breakId="postroll">
+    <vmap:AdSource id="postroll-ad">
+      <vmap:AdTagURI templateType="vast3"><![CDATA[https://ads.example.com/vast?pos=post&cb=[CACHEBUSTING]]]></vmap:AdTagURI>
+    </vmap:AdSource>
+  </vmap:AdBreak>
+</vmap:VMAP>

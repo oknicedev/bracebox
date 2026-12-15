@@ -15,7 +15,7 @@ enum FoldScanner {
         case .css: return .brackets(comments: true, singleQuotes: true, lineComments: false)
         case .yaml: return .indent(yaml: true)
         case .python: return .indent(yaml: false)
-        case .xml, .svg, .dash, .ttml: return .tags(html: false)
+        case .xml, .svg, .dash, .ttml, .vast, .vmap: return .tags(html: false)
         case .html: return .tags(html: true)
         default: return nil
         }

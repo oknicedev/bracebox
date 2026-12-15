@@ -244,6 +244,11 @@ enum Settings {
         get { let s = UserDefaults.standard.double(forKey: "FontSize"); return s >= 8 ? s : 12 }
         set { UserDefaults.standard.set(min(max(newValue, 8), 32), forKey: "FontSize"); apply() }
     }
+    /// Show the Stream Inspector by itself for playlists, manifests, ad responses and subtitles.
+    static var streamInspector: Bool {
+        get { UserDefaults.standard.object(forKey: "StreamInspector") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "StreamInspector") }
+    }
     /// Open documents as tabs of the front window (default) rather than as separate windows.
     static var openInTabs: Bool {
         get { UserDefaults.standard.object(forKey: "OpenInTabs") as? Bool ?? true }

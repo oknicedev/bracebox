@@ -93,6 +93,39 @@ final class JSONDocument: NSDocument {
         syntax = shell
     }
 
+    // MARK: Remote documents (opened from a URL)
+
+    /// Where the text came from when it was fetched over the network (Open URL, a link in a
+    /// playlist). Relative references resolve against it; Reload and Follow Live fetch it again.
+    var remoteURL: URL?
+    /// The HTTP response it came with (status, headers, timing), for the inspector.
+    var remoteInfo: RemoteInfo?
+
+    /// Where relative references in the text point from.
+    var baseURL: URL? { remoteURL ?? fileURL }
+
+    /// Takes fetched bytes as this document's text, with the language picked from the URL and
+    /// the content.
+    func loadRemote(_ data: Data, url: URL, info: RemoteInfo?) {
+        let store = ByteStore(Array(data))
+        let syn = Syntax.detect(url: url, store) ?? Syntax.sniff(store)
+        load(store, started: CFAbsoluteTimeGetCurrent(), plainText: syn != nil || Self.looksLikePlainText(url: url, store))
+        syntax = syn
+        remoteURL = url
+        remoteInfo = info
+    }
+
+    override var displayName: String! {
+        get {
+            if fileURL == nil, let u = remoteURL {
+                let last = u.lastPathComponent
+                return last.isEmpty || last == "/" ? (u.host ?? u.absoluteString) : last
+            }
+            return super.displayName
+        }
+        set { super.displayName = newValue }
+    }
+
     /// The name a neutral document's Save panel suggests: by its language, `.txt` for plain text.
     var suggestedExtension: String {
         if !isPlainText { return "json" }
@@ -257,7 +290,10 @@ final class JSONDocument: NSDocument {
     override func prepareSavePanel(_ savePanel: NSSavePanel) -> Bool {
         savePanel.allowsOtherFileTypes = true
         savePanel.isExtensionHidden = false
-        if isNeutral {
+        if fileURL == nil, remoteURL != nil {
+            savePanel.allowedContentTypes = []
+            savePanel.nameFieldStringValue = displayName
+        } else if isNeutral {
             savePanel.allowedContentTypes = []   // any name; suggest one that fits the text
             savePanel.nameFieldStringValue = (displayName as NSString).deletingPathExtension + "." + suggestedExtension
         }
