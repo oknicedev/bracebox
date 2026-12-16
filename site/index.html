@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BraceBox: a fast, native Mac text editor for big files and JSON</title>
-<meta name="description" content="BraceBox is a free, native Mac text editor that opens a 140 MB file in about two seconds. It folds anything, validates and pretty-prints JSON as you type, diffs it by structure and shows the invisible characters that break things.">
+<meta name="description" content="BraceBox is a free, native Mac text editor that opens a 140 MB file in about two seconds. It folds anything, validates and pretty-prints JSON as you type, diffs it by structure and shows the invisible characters that break things. It also checks and explains HLS, DASH, SCTE-35, VAST and subtitles as you edit them.">
 <meta name="theme-color" content="#021A18">
 <link rel="canonical" href="https://bracebox.oknice.dev/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://bracebox.oknice.dev/">
 <meta property="og:title" content="BraceBox: Big files. No big deal.">
-<meta property="og:description" content="A fast, native Mac text editor. Opens 140 MB in about two seconds, folds anything, and really understands JSON. Free and open source.">
+<meta property="og:description" content="A fast, native Mac text editor. Opens 140 MB in about two seconds, folds anything, really understands JSON, and explains HLS, DASH and SCTE-35 as you type. Free and open source.">
 <meta property="og:image" content="https://bracebox.oknice.dev/og.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://bracebox.oknice.dev/og.jpg">
@@ -267,6 +267,78 @@ h2 em { font-style: normal; color: var(--amber); }
 .mc { background: var(--e-num); color: var(--e-bg) !important; border-radius: 3px; box-shadow: 0 0 0 1.5px var(--e-num), 0 0 14px var(--e-num); }
 .er { text-decoration: wavy underline #FF2FB9 1.5px; text-underline-offset: 4px; background: rgba(255,47,185,.25); border-radius: 2px; }
 .er-end::after { content: "▲"; color: #FF2FB9; font-size: 10px; margin-left: 2px; }
+.wn { text-decoration: wavy underline #FFB627 1.5px; text-underline-offset: 4px; background: rgba(255,182,39,.2); border-radius: 2px; }
+.lk { text-decoration: underline 1px color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; }
+.win.cmd .lk { cursor: pointer; text-decoration-color: currentColor; text-decoration-thickness: 1.5px; }
+.r.wnl .c { background: rgba(255,182,39,.09); }
+.pm { position: absolute; left: 10px; top: 7px; width: 7px; height: 7px; border-radius: 50%; background: #FF2FB9; box-shadow: 0 0 6px #FF2FB9; }
+.pm.w { background: #FFB627; box-shadow: 0 0 6px rgba(255,182,39,.8); }
+/* Stream Inspector */
+.win.insp-on .ed-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 296px; }
+.insp { display: none; height: 460px; overflow: auto; overscroll-behavior: contain; border-left: 1px solid var(--e-hair); background: var(--e-gut); color: var(--e-soft); font: 500 12.5px/1.4 system-ui, sans-serif; }
+.win.insp-on .insp { display: block; animation: inspin .35s var(--snappy); }
+@keyframes inspin { from { opacity: 0; transform: translateX(14px); } }
+@media (max-width: 760px) { .win.insp-on .ed-wrap { grid-template-columns: minmax(0, 1fr); } .win.insp-on .ed { height: 300px; } .insp { height: auto; max-height: 360px; border-left: 0; border-top: 1px solid var(--e-hair); } }
+.in-h { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 9px 8px 9px 14px; background: var(--e-chrome); border-bottom: 1px solid var(--e-hair); }
+.in-h b { color: var(--e-fg); font-weight: 700; }
+.in-h span { margin-left: auto; padding: 3px 8px; border-radius: 99px; background: color-mix(in srgb, var(--e-str) 18%, transparent); color: var(--e-str); font-size: 11px; font-weight: 650; }
+.in-x { width: 24px; height: 24px; border: 0; border-radius: 7px; background: none; color: var(--e-soft); cursor: pointer; font-size: 11px; }
+.in-x:hover { background: var(--e-hair); color: var(--e-fg); }
+.in-sum { display: flex; flex-wrap: wrap; gap: 5px; padding: 10px 14px 2px; }
+.in-sum span { padding: 3px 8px; border-radius: 7px; background: var(--e-hair); color: var(--e-fg); font-size: 11.5px; }
+.in-sec { padding: 12px 10px 12px 14px; border-bottom: 1px solid var(--e-hair); }
+.in-sec h5 { margin: 0 0 8px; font: 750 10.5px/1 system-ui, sans-serif; letter-spacing: .1em; text-transform: uppercase; color: var(--e-soft); }
+.in-sec h5 em { margin-left: 4px; padding: 2px 6px; border-radius: 99px; background: #FF2FB9; color: #fff; font-style: normal; letter-spacing: 0; }
+.in-pr { list-style: none; margin: 0 0 0 -6px; padding: 0; display: grid; gap: 2px; }
+.in-pr button { width: 100%; display: flex; gap: 8px; align-items: flex-start; padding: 6px; border: 0; border-radius: 8px; background: none; color: var(--e-fg); font: inherit; text-align: left; cursor: pointer; }
+.in-pr button:hover { background: var(--e-hair); }
+.in-pr b { margin-right: 5px; color: var(--e-soft); font-weight: 650; }
+.sv { flex: none; width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; background: #FF2FB9; box-shadow: 0 0 8px #FF2FB9; }
+.sv.w { background: #FFB627; box-shadow: 0 0 8px rgba(255,182,39,.7); } .sv.i { background: var(--e-str); box-shadow: none; }
+.in-ok { margin: 4px 0 0; color: var(--e-str); font-weight: 650; }
+.in-v { display: flex; gap: 2px; margin: 0 -4px 2px -6px; }
+.in-v .go { flex: 1; min-width: 0; display: block; padding: 6px; border: 0; border-radius: 8px; background: none; color: var(--e-fg); font: inherit; text-align: left; cursor: pointer; }
+.in-v .go:hover { background: var(--e-hair); }
+.in-v .go.row { display: flex; gap: 9px; align-items: flex-start; }
+.in-v .top { display: flex; align-items: baseline; gap: 6px; }
+.in-v .top b { font-weight: 700; }
+.in-v .top em { margin-left: auto; font: 600 11.5px/1 var(--mono); font-style: normal; color: var(--e-num); }
+.in-v .bar { display: block; height: 5px; margin: 6px 0 5px; border-radius: 99px; background: var(--e-hair); overflow: hidden; }
+.in-v .bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--e-key), var(--e-num)); transition: width .5s var(--snappy); }
+.in-v small { display: block; color: var(--e-soft); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.in-v .nm { min-width: 0; }
+.in-v .nm small { margin-top: 2px; }
+.in-v .chip { padding: 1px 5px; border-radius: 5px; font-size: 9.5px; font-weight: 750; }
+.in-v .chip.hot { background: linear-gradient(90deg, #FF2FB9, #FFB627); color: #1F1400; }
+.in-v .ty { flex: none; min-width: 28px; padding: 3px 4px; border-radius: 5px; background: var(--e-hair); color: var(--e-str); font: 700 9.5px/1.2 var(--mono); text-align: center; }
+.in-v .ty.bad { background: #FFB627; color: #1F1400; }
+.in-open { flex: none; width: 30px; border: 0; border-radius: 8px; background: none; color: var(--e-soft); font-size: 14px; cursor: pointer; }
+.in-open:hover { background: color-mix(in srgb, var(--e-str) 18%, transparent); color: var(--e-str); }
+.in-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.in-chart text { fill: var(--e-soft); font: 600 9px system-ui, sans-serif; }
+.in-chart .adt { fill: var(--e-key); font-weight: 800; letter-spacing: .06em; }
+.in-chart .tgtt { fill: var(--e-num); }
+.sg { fill: color-mix(in srgb, var(--e-str) 70%, transparent); cursor: pointer; transition: fill .2s; }
+.sg.ad { fill: color-mix(in srgb, var(--e-key) 80%, transparent); }
+.sg.bad { fill: #FF2FB9; filter: drop-shadow(0 0 4px #FF2FB9); }
+.sg:hover { fill: var(--e-num); }
+.adbg { fill: color-mix(in srgb, var(--e-key) 13%, transparent); }
+.tgt { stroke: var(--e-num); stroke-width: 1; stroke-dasharray: 3 3; }
+.dsc { stroke: var(--e-lit); stroke-width: 1.2; }
+.in-leg { margin: 8px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 11px; }
+.lg { display: inline-block; width: 9px; height: 9px; margin-right: -4px; border-radius: 3px; background: color-mix(in srgb, var(--e-str) 70%, transparent); }
+.lg.a { background: color-mix(in srgb, var(--e-key) 80%, transparent); } .lg.d { width: 2px; border-radius: 0; background: var(--e-lit); }
+.in-cue summary { cursor: pointer; color: var(--e-fg); font: 650 12px/1.6 var(--mono); }
+.in-cue summary small { color: var(--e-soft); font: 500 11px system-ui, sans-serif; margin-left: 4px; }
+.in-tree { margin-top: 6px; font: 500 11.5px/1.55 var(--mono); }
+.in-tree div { display: flex; justify-content: space-between; gap: 10px; padding-left: calc(var(--d) * 12px); }
+.in-tree span { color: var(--e-soft); }
+.in-tree b { color: var(--e-fg); font-weight: 500; text-align: right; overflow-wrap: anywhere; }
+.in-tree b.ok { color: var(--e-str); }
+.in-bad { margin: 6px 0 0; color: #FF2FB9; font-weight: 600; }
+.win.insp-on .toast { left: calc(50% - 148px); max-width: calc(100% - 336px); }
+@media (max-width: 760px) { .win.insp-on .toast { left: 50%; max-width: calc(100% - 40px); } }
+.in-note { margin: 0; padding: 12px 14px 16px; font-size: 11.5px; color: var(--e-soft); }
 .dc { background: color-mix(in srgb, var(--amber) 32%, transparent); border-radius: 3px; }
 .sp { color: color-mix(in srgb, var(--e-fg) 26%, transparent); }
 .odd { color: #fff; background: #FF2FB9; border-radius: 3px; box-shadow: 0 0 12px rgba(255,47,185,.8); cursor: pointer; }
@@ -448,6 +520,51 @@ h2 em { font-style: normal; color: var(--amber); }
 .native { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px 26px; }
 @media (max-width: 900px) { .native { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 520px) { .native { grid-template-columns: 1fr; } }
+/* Streaming toolbox */
+a.eyebrow { text-decoration: none; transition: background .2s, box-shadow .2s; }
+a.eyebrow:hover { background: rgba(255,255,255,.09); box-shadow: inset 0 0 0 1px var(--line-2); }
+a.eyebrow > span { color: var(--amber); transition: transform .3s var(--snappy); }
+a.eyebrow:hover > span { transform: translateX(3px); }
+.stream-head .sub b { color: var(--ink); font-weight: 600; }
+.stream-cta { margin-top: 28px; display: flex; flex-wrap: wrap; align-items: center; gap: 16px 22px; }
+.fmts { display: flex; flex-wrap: wrap; gap: 6px; }
+.fmts span { padding: 5px 10px; border-radius: 9px; background: rgba(0,0,0,.28); box-shadow: inset 0 0 0 1px var(--line); font: 500 12.5px/1 var(--mono); color: var(--ink-2); }
+.bx h3 .kbd { vertical-align: 3px; margin-left: 4px; }
+.tree .d { color: #8FB8B1; }
+.ladder { display: grid; gap: 9px; }
+.ladder div { display: grid; grid-template-columns: 48px 1fr; align-items: center; gap: 3px 12px; }
+.ladder b { font: 700 13px/1 var(--mono); color: var(--ink); }
+.ladder i { display: block; width: var(--w); height: 7px; border-radius: 99px; background: linear-gradient(90deg, var(--pink), var(--amber)); transform-origin: left; }
+.reveal.in .ladder i { animation: grow 1s var(--snappy) both; }
+.ladder div:nth-child(2) i { animation-delay: .08s !important; } .ladder div:nth-child(3) i { animation-delay: .16s !important; } .ladder div:nth-child(4) i { animation-delay: .24s !important; }
+@keyframes grow { from { transform: scaleX(0); } }
+.ladder span { grid-column: 2; font-size: 12.5px; color: var(--ink-3); }
+.lanes { display: grid; gap: 7px; padding: 12px; border-radius: 14px; background: rgba(0,0,0,.28); box-shadow: inset 0 0 0 1px var(--line); }
+.lanes div { position: relative; height: 12px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; }
+.lanes i { border-radius: 3px; background: rgba(18,201,182,.55); }
+.lanes i.off { background: var(--pink); box-shadow: 0 0 10px var(--pink); margin-left: 9px; margin-right: -9px; animation: nudge 2.4s var(--ease) infinite; }
+@keyframes nudge { 50% { margin-left: 3px; margin-right: -3px; } }
+.player { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: rgba(0,0,0,.32); box-shadow: inset 0 0 0 1px var(--line); }
+.player > span { color: var(--amber); font-size: 15px; }
+.player div { position: relative; flex: 1; height: 6px; border-radius: 99px; background: rgba(255,255,255,.1); }
+.player div i { position: absolute; inset: 0 40% 0 0; border-radius: inherit; background: rgba(255,255,255,.18); }
+.player div b { position: absolute; inset: 0 62% 0 0; border-radius: inherit; background: var(--amber); }
+.player div b::after { content: ""; position: absolute; right: -6px; top: -4px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.5); }
+.player em { font: 800 12px/1 var(--mono); font-style: normal; color: #1F1400; background: var(--amber); padding: 4px 7px; border-radius: 7px; }
+.captions .screen { position: relative; height: 92px; border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px; padding-bottom: 10px; background: radial-gradient(60% 90% at 30% 20%, rgba(255,47,185,.35), transparent 70%), radial-gradient(60% 90% at 80% 60%, rgba(18,201,182,.32), transparent 70%), #021210; box-shadow: inset 0 0 0 1px var(--line); }
+.captions .screen span { padding: 2px 8px; border-radius: 4px; background: rgba(0,0,0,.75); color: #fff; font: 600 13px/1.25 system-ui, sans-serif; }
+.captions .screen span:first-child { color: #FFE18A; font-size: 11.5px; }
+.captions .cues { position: relative; height: 10px; margin-top: 10px; border-radius: 99px; background: rgba(255,255,255,.06); }
+.captions .cues i { position: absolute; top: 0; bottom: 0; border-radius: 99px; background: rgba(18,201,182,.5); }
+.captions .cues i.on { background: var(--amber); box-shadow: 0 0 10px rgba(255,182,39,.6); }
+.thumbs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.thumbs i { aspect-ratio: 16 / 9; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--line); background: linear-gradient(135deg, #0C4B43, #03211F 60%, #3A1030); }
+.thumbs i:nth-child(2) { background: linear-gradient(160deg, #3A1030, #03211F 55%, #0C4B43); }
+.thumbs i:nth-child(3) { background: linear-gradient(120deg, #4A3500, #03211F 60%, #0C4B43); }
+.thumbs i:nth-child(4) { background: linear-gradient(200deg, #0C4B43, #03211F 50%, #4A3500); }
+.thumbs i:nth-child(5) { background: linear-gradient(90deg, #3A1030, #021A18 70%); }
+.thumbs i:nth-child(6) { background: linear-gradient(45deg, #0C4B43, #3A1030); }
+.thumbs i.on { transform: scale(1.18); box-shadow: 0 0 0 2px var(--amber), 0 10px 24px rgba(0,0,0,.5); }
 .native div { display: flex; gap: 12px; align-items: flex-start; font-size: 15px; color: var(--ink-2); }
 .native div b { display: block; color: var(--ink); font-weight: 650; }
 .native svg { flex: none; width: 26px; height: 26px; color: var(--teal-2); }
@@ -571,6 +688,11 @@ footer .foot-text a { color: var(--ink-2); }
     <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6Z" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/><path d="M8.5 12l2.5 2.5 4.5-5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M3 9a13 13 0 0 1 18 0M6.5 12.5a8 8 0 0 1 11 0M10 16a3 3 0 0 1 4 0" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/><circle cx="12" cy="19" r="1.3" fill="currentColor"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 13a8 8 0 0 0 14.6 4.5M5 3v4h4M19 21v-4h-4" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-insp" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3" stroke="currentColor" stroke-width="2" fill="none"/><path d="M14.5 4v16M17 8.5h1.5M17 12h1.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" fill="none"/><path d="M3 12h18M12 3c2.6 2.8 3.8 5.8 3.8 9s-1.2 6.2-3.8 9c-2.6-2.8-3.8-5.8-3.8-9S9.4 5.8 12 3Z" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/></symbol>
+    <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="3" stroke="currentColor" stroke-width="2" fill="none"/><path d="M8 10V7a4 4 0 0 1 7.6-1.7" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/><circle cx="12" cy="15.5" r="1.6" fill="currentColor"/></symbol>
+    <symbol id="i-cc" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3" stroke="currentColor" stroke-width="2" fill="none"/><path d="M10.5 10.2a2.4 2.4 0 1 0 0 3.6M17 10.2a2.4 2.4 0 1 0 0 3.6" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></symbol>
+    <symbol id="i-cursor" viewBox="0 0 24 24"><path d="M9 4h6M9 20h6M12 4v16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M3 9.5h3.5M17.5 14.5H21" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity=".55"/></symbol>
   </defs>
 </svg>
 
@@ -578,7 +700,7 @@ footer .foot-text a { color: var(--ink-2); }
   <div class="wrap">
     <a class="brand" href="#top" aria-label="BraceBox home"><svg aria-hidden="true"><use href="#logo"/></svg>BraceBox</a>
     <nav class="nav-links" aria-label="Sections">
-      <a href="#demo">Try it</a><a href="#speed">Speed</a><a href="#features">Features</a><a href="#faq">FAQ</a>
+      <a href="#demo">Try it</a><a href="#speed">Speed</a><a href="#streaming">Streaming</a><a href="#features">Features</a><a href="#faq">FAQ</a>
       <a href="https://github.com/oknicedev/bracebox">GitHub</a>
     </nav>
     <a class="btn btn-primary" href="#install"><svg aria-hidden="true"><use href="#i-dl"/></svg>Get it free</a>
@@ -592,10 +714,10 @@ footer .foot-text a { color: var(--ink-2); }
   <div class="wrap">
     <div class="hero-grid">
       <div>
-        <span class="eyebrow"><b>NEW</b>A free Mac text editor that doesn't flinch</span>
+        <a class="eyebrow" href="#streaming"><b>NEW IN 1.1</b>Now a streaming toolbox, too: HLS, DASH, SCTE-35 <span aria-hidden="true">→</span></a>
         <h1><span class="line"><span class="glitch" id="glitch" data-text="Big files.">Big files.</span></span>
           <span class="line nbd"><span class="br l">{</span>No big deal.<span class="br r">}</span></span></h1>
-        <p class="lede">BraceBox is a fast, native text editor for Mac. It opens a <b>140 MB file in about two seconds</b>, folds anything with a click, and <b>really understands JSON</b>: it checks it as you type, pretty-prints minified files and compares them by structure, not by line.</p>
+        <p class="lede">BraceBox is a fast, native text editor for Mac. It opens a <b>140 MB file in about two seconds</b>, folds anything with a click, and <b>really understands JSON</b>: it checks it as you type, pretty-prints minified files and compares them by structure, not by line. And it explains <b>HLS, DASH, ad markers and subtitles</b> as you edit them.</p>
         <div class="cta">
           <a class="btn btn-primary js-dl" href="https://github.com/oknicedev/bracebox/releases/latest/download/BraceBox.dmg"><svg aria-hidden="true"><use href="#i-dl"/></svg>Download for Mac</a>
           <div class="cmd"><code>curl -fsSL https://bracebox.oknice.dev/install.sh | bash</code><button class="copy" data-copy="curl -fsSL https://bracebox.oknice.dev/install.sh | bash">Copy</button></div>
@@ -617,7 +739,7 @@ footer .foot-text a { color: var(--ink-2); }
       <div class="reveal"><b><i>~2</i> s</b><span>to open a 142 MB file, app launch included</span></div>
       <div class="reveal"><b><i>1.2</i> M</b><span>folds made in one Collapse All, in 2.8 s</span></div>
       <div class="reveal"><b><i>0</i> web views</b><span>native Swift and AppKit, top to bottom</span></div>
-      <div class="reveal"><b><i>1</i> network call</b><span>the update check. That's it.</span></div>
+      <div class="reveal"><b><i>10</i> stream formats</b><span>HLS, DASH, VAST, SCTE-35, subtitles, explained as you type</span></div>
     </div>
   </div>
 </section>
@@ -631,7 +753,7 @@ footer .foot-text a { color: var(--ink-2); }
     <div class="reveal">
       <div class="kicker">Try it right here</div>
       <h2>Go on, <em>break something.</em></h2>
-      <p class="sub">This is BraceBox in miniature, running in your browser. Fold things, fix broken JSON, hunt invisible characters, regex-replace, or open a million lines. Drop in your own file too: it never leaves this page.</p>
+      <p class="sub">This is BraceBox in miniature, running in your browser. Fold things, fix broken JSON, hunt invisible characters, regex-replace, open a million lines, or take apart a video stream. Drop in your own file too: it never leaves this page.</p>
     </div>
 
     <div class="demo-grid">
@@ -647,6 +769,7 @@ footer .foot-text a { color: var(--ink-2); }
               <button type="button" class="tool" id="tSpecial" data-tip="Special Characters  ⌥⌘I" aria-label="Show special characters"><svg><use href="#i-pilcrow"/></svg></button>
               <button type="button" class="tool" id="tCollapse" data-tip="Collapse All  ⌥⌘←" aria-label="Collapse all"><svg><use href="#i-collapse"/></svg></button>
               <button type="button" class="tool opt" id="tExpand" data-tip="Expand All  ⌥⌘→" aria-label="Expand all"><svg><use href="#i-expand"/></svg></button>
+              <button type="button" class="tool" id="tInsp" data-tip="Stream Inspector  ⌘I" aria-label="Stream Inspector"><svg><use href="#i-insp"/></svg></button>
               <button type="button" class="tool" id="tTheme" data-tip="Themes" aria-label="Themes" aria-expanded="false"><svg><use href="#i-palette"/></svg></button>
             </div>
           </div>
@@ -672,6 +795,7 @@ footer .foot-text a { color: var(--ink-2); }
           <div class="ed-wrap" id="edWrap">
             <div class="ed" id="ed" role="textbox" aria-multiline="true" aria-label="Demo editor"><div class="ed-inner" id="edInner"><div class="ed-view" id="edView"></div></div><div class="ed-empty" id="edEmpty" hidden></div></div>
             <div class="dv" id="dv"></div>
+            <aside class="insp" id="insp" aria-label="Stream Inspector"></aside>
             <div class="overlay" id="hugeIntro">
               <div class="big1m" id="hugeBig">1,000,000</div>
               <h3>lines of JSON. Made on the spot.</h3>
@@ -695,13 +819,13 @@ footer .foot-text a { color: var(--ink-2); }
           </div>
         </div>
         <div class="demo-keys" id="demoKeys">
-          <span><kbd class="kbd" data-k>⌘F</kbd> find</span><span><kbd class="kbd" data-k>⇧⌘F</kbd> replace</span><span><kbd class="kbd" data-k>⌘L</kbd> go to line</span><span><kbd class="kbd" data-k>⌥⌘←</kbd> collapse all</span><span><kbd class="kbd" data-k>⌥⌘I</kbd> special characters</span><span><kbd class="kbd" data-k>⌘S</kbd> save</span><span><kbd class="kbd" data-k>⌘Z</kbd> undo</span>
+          <span><kbd class="kbd" data-k>⌘F</kbd> find</span><span><kbd class="kbd" data-k>⇧⌘F</kbd> replace</span><span><kbd class="kbd" data-k>⌘L</kbd> go to line</span><span><kbd class="kbd" data-k>⌥⌘←</kbd> collapse all</span><span><kbd class="kbd" data-k>⌥⌘I</kbd> special characters</span><span><kbd class="kbd" data-k>⌘I</kbd> stream inspector</span><span><kbd class="kbd" data-k>⌘S</kbd> save</span><span><kbd class="kbd" data-k>⌘Z</kbd> undo</span>
         </div>
         <p class="demo-note">Click anywhere in the text to type. ⌥-click a chevron to fold everything inside it. Drop a file on the window to open it.</p>
       </div>
 
       <aside class="quests reveal" aria-label="Things to try">
-        <div class="q-head"><b>Things to try</b><span id="qCount">0 / 10</span></div>
+        <div class="q-head"><b>Things to try</b><span id="qCount">0 / 12</span></div>
         <div class="q-bar"><i id="qBar"></i></div>
         <ol class="q-list" id="qList"></ol>
         <div class="belt" id="belt"><b>{ BraceBox black belt }</b><p>You did all of it. Big files, no big deal. Know someone drowning in JSON?</p><button type="button" class="btn btn-primary" id="share">Share this page</button></div>
@@ -736,6 +860,47 @@ footer .foot-text a { color: var(--ink-2); }
       <div class="reveal"><span class="n">01</span><h3>A flat table, not a tree of objects</h3><p>The parser reads bytes straight into a flat node table, with no object per value. That one table validates the file, pretty-prints it and drives the diff.</p></div>
       <div class="reveal"><span class="n">02</span><h3>Only what's on screen</h3><p>The editor lays out only the lines you can see, not the six million you can't, and colours them the same way. Files over a million characters open uncoloured, so they stay quick.</p></div>
       <div class="reveal"><span class="n">03</span><h3>Folds that cost nothing</h3><p>Folded text stays in the document, but the layout engine never works through it: no glyphs, one empty line, nothing to draw. Folding a hundred million characters takes as long as folding ten.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="streaming">
+  <div class="wrap">
+    <div class="reveal stream-head">
+      <div class="kicker">New in 1.1 · Streaming toolbox</div>
+      <h2>Manifests? <em>No big deal.</em></h2>
+      <p class="sub">Open an HLS playlist, a DASH manifest, a VAST or VMAP ad response or a subtitle file, and the <b>Stream Inspector</b> opens beside the text. It's worked out again on every keystroke, and every row jumps to its line. For anyone who has stared at a manifest and wondered why the player won't.</p>
+      <div class="stream-cta"><button type="button" class="btn btn-primary" id="tryStream"><svg aria-hidden="true"><use href="#i-insp"/></svg>Try it in the demo</button>
+        <div class="fmts" aria-label="Formats"><span>HLS</span><span>DASH</span><span>VAST</span><span>VMAP</span><span>SCTE-35</span><span>WebVTT</span><span>SRT</span><span>SBV</span><span>ASS</span><span>TTML/IMSC</span><span>CEA-608</span></div></div>
+    </div>
+    <div class="bento">
+      <div class="bx w3 reveal"><h3>Stream Inspector <kbd class="kbd">⌘I</kbd></h3><p>Checks as you type, marked in the gutter: target durations, keys, codecs, rendition groups, live windows, DASH templates and timelines, VAST elements, subtitle reading speed. Then the panels: the bitrate ladder with every codec decoded, DRM systems, a segment chart, ad breaks.</p>
+        <div class="vis ladder"><div><b>2160p</b><i style="--w:100%"></i><span>HEVC Main 10 · HDR</span></div><div><b>1080p</b><i style="--w:53%"></i><span>H.264 High, Level 4.0</span></div><div><b>720p</b><i style="--w:30%"></i><span>H.264 High, Level 3.1</span></div><div><b>360p</b><i style="--w:7%"></i><span>H.264 Constrained Baseline</span></div></div></div>
+      <div class="bx w3 reveal"><h3>Segment inspector</h3><p>⌘-click a segment and BraceBox fetches it, with its byte range and init segment, and explains it: the fMP4 box tree, tracks and timing, keyframes, encryption and <code>emsg</code> events, or a TS file's PIDs, PTS and continuity. Then it checks the segment against the playlist.</p>
+        <div class="vis mini tree"><span class="k">ftyp</span>  <span class="d">cmfc</span>
+<span class="k">moov</span>
+  <span class="k">trak</span>  <span class="s">avc1</span> <span class="d">H.264 High 4.0</span>
+  <span class="k">pssh</span>  <span class="d">Widevine, PlayReady</span>
+<span class="k">moof</span>  <span class="k">traf</span> <span class="n">tfdt 3,243,375,000</span>
+<span class="k">mdat</span>  <span class="s">keyframe at start ✓</span></div></div>
+      <div class="bx reveal"><h3>Rendition alignment</h3><p>⌃⌥⌘A lays every rendition on one timeline: segment boundaries, discontinuities, Period coverage, live edges. HLS and DASH.</p>
+        <div class="vis lanes" aria-hidden="true"><div><i></i><i></i><i></i><i></i><i></i></div><div><i></i><i></i><i></i><i></i><i></i></div><div><i></i><i class="off"></i><i></i><i></i><i></i></div><div><i></i><i></i><i></i><i></i><i></i></div></div></div>
+      <div class="bx reveal"><h3>Plays what you're editing</h3><p>⌥⌘P previews the stream as it is in the editor, edits included. DASH plays in BraceBox's own player, local files and servers without CORS too. Trick play from −8× to 16×.</p>
+        <div class="vis player" aria-hidden="true"><span>▶</span><div><i></i><b></b></div><em>16×</em></div></div>
+      <div class="bx reveal"><h3>Ads, decoded</h3><p>SCTE-35 cues field by field, ad breaks planned against actual, VAST tracking beacons on a timeline, wrappers followed. BraceBox copies a beacon URL. It never fires one.</p>
+        <div class="vis mini tree"><span class="k">splice_insert</span>
+  <span class="d">event</span> <span class="n">1207</span>  <span class="d">out</span> <span class="l">yes</span>
+  <span class="d">break</span> <span class="n">30.0 s</span> <span class="s">CRC ✓</span></div></div>
+      <div class="bx w3 reveal"><h3>Subtitles &amp; captions</h3><p>WebVTT, SRT, SBV, ASS and TTML, checked for reading speed, line length, overlaps and flicker. Every subtitle and caption track a manifest offers, CEA-608 decoded from the video itself, and a caption stage that plays cues over a video while the cursor follows.</p>
+        <div class="vis captions" aria-hidden="true"><div class="screen"><span>[DOOR CREAKS]</span><span>Who left the braces open?</span></div><div class="cues"><i style="left:6%;width:18%"></i><i class="on" style="left:28%;width:26%"></i><i style="left:58%;width:14%"></i><i style="left:76%;width:20%"></i></div></div></div>
+      <div class="bx w3 reveal"><h3>Thumbnails &amp; trick play</h3><p>The pictures players scrub with, from I-frame playlists, image tiles or segment keyframes, decoded with VideoToolbox. Click one to seek the preview. Frames that aren't keyframes or don't match their resolution get flagged.</p>
+        <div class="vis thumbs" aria-hidden="true"><i></i><i></i><i class="on"></i><i></i><i></i><i></i></div></div>
+      <div class="bx w6 reveal"><div class="native">
+        <div><svg aria-hidden="true"><use href="#i-globe"/></svg><span><b>From the web</b>Open URL (⇧⌘O) shows the HTTP response too: status, timing, cache and CDN headers, CORS. Follow Live refetches a live playlist on its schedule.</span></div>
+        <div><svg aria-hidden="true"><use href="#i-unlock"/></svg><span><b>Decode Selection</b>⇧⌘D turns SCTE-35, PSSH, JWT, base64, hex and %-encoding into something you can read.</span></div>
+        <div><svg aria-hidden="true"><use href="#i-cc"/></svg><span><b>Subtitle tools</b>Shift timings, change the frame rate, renumber cues, convert to WebVTT, SRT or SBV.</span></div>
+        <div><svg aria-hidden="true"><use href="#i-cursor"/></svg><span><b>Under the cursor</b>The status bar explains the tag, attribute, codec, DRM system or ad macro you're on.</span></div>
+      </div></div>
     </div>
   </div>
 </section>
@@ -776,7 +941,7 @@ footer .foot-text a { color: var(--ink-2); }
       <div class="bx w6 reveal"><div class="native">
         <div><svg aria-hidden="true"><use href="#i-chip"/></svg><span><b>Native, top to bottom</b>Swift and AppKit. No web views, no Electron. Apple silicon and Intel.</span></div>
         <div><svg aria-hidden="true"><use href="#i-shield"/></svg><span><b>Your files stay yours</b>No account, no analytics, no tracking. Files never leave your Mac.</span></div>
-        <div><svg aria-hidden="true"><use href="#i-wifi"/></svg><span><b>One network call</b>BraceBox asks GitHub whether there's a new version. Nothing else.</span></div>
+        <div><svg aria-hidden="true"><use href="#i-wifi"/></svg><span><b>Online only when you ask</b>Apart from the update check, BraceBox goes online only to fetch a URL or link you open.</span></div>
         <div><svg aria-hidden="true"><use href="#i-refresh"/></svg><span><b>Careful updates</b>Each update's checksum, version and signer are checked before it's swapped in.</span></div>
       </div></div>
     </div>
@@ -819,9 +984,10 @@ footer .foot-text a { color: var(--ink-2); }
     <div class="faq">
       <details class="reveal"><summary>Is it really free?</summary><p>Yes. No trial, no subscription, no account. BraceBox is open source under the MIT license.</p></details>
       <details class="reveal"><summary>How big a file can it open?</summary><p>It's measured with a 142 MB JSON file of 6.6 million lines, which opens in about two seconds including app launch. Files over a million characters open uncoloured, so scrolling stays smooth. Turn Wrap Lines off (⌃⌘W) for files with enormously long lines.</p></details>
-      <details class="reveal"><summary>Is it only for JSON?</summary><p>No. It's a text editor for any text file: JavaScript, TypeScript, HTML, CSS, XML, SVG, YAML, Python, shell scripts, Markdown, subtitles (WebVTT, SRT, SBV, ASS), HLS and DASH playlists, diffs, logs, CSVs. JSON just gets extra tricks: validation, pretty-printing and structural diff.</p></details>
+      <details class="reveal"><summary>Is it only for JSON?</summary><p>No. It's a text editor for any text file: JavaScript, TypeScript, HTML, CSS, XML, SVG, YAML, Python, shell scripts, Markdown, subtitles, HLS and DASH playlists, VAST ads, diffs, logs, CSVs. JSON gets extra tricks (validation, pretty-printing, structural diff), and so do streaming files: the Stream Inspector checks and explains them as you type.</p></details>
+      <details class="reveal"><summary>Who's the streaming toolbox for?</summary><p>Anyone who ships video: player, packaging, ad-tech and QA people. Open an HLS playlist, a DASH manifest, a VAST or VMAP response, or a subtitle file, and BraceBox checks it, explains every tag and codec, decodes SCTE-35 cues and segments, lines up renditions, and plays the stream as you've edited it. It's a text editor first, so you fix what it finds right there.</p></details>
       <details class="reveal"><summary>Will it reformat my file when I save?</summary><p>Not unless you ask. A file you haven't touched is written back byte for byte, and a minified file is shown pretty-printed but saved minified, edits included. Format › re-indent (2 or 4 spaces, tabs) is there when you want it, and Undo takes it back.</p></details>
-      <details class="reveal"><summary>Does it send my files anywhere?</summary><p>No. Everything happens on your Mac. The only thing BraceBox asks the internet is whether GitHub has a newer version.</p></details>
+      <details class="reveal"><summary>Does it send my files anywhere?</summary><p>No. Everything happens on your Mac, with no account, analytics or tracking. BraceBox checks GitHub for a newer version, and otherwise goes online only when you ask it to: opening a URL, following a link to a remote playlist or segment, Reload or Follow Live. It copies ad tracking beacons for you, and never fires one.</p></details>
       <details class="reveal"><summary>Why does macOS warn me when I open it?</summary><p>Apple charges for notarization and this is a free app, so macOS asks once. Use the Terminal command above to skip the warning, or click Open Anyway in System Settings › Privacy &amp; Security.</p></details>
       <details class="reveal"><summary>How do updates work?</summary><p>BraceBox checks GitHub at launch and twice a day. When there's a new version, choose BraceBox › Install BraceBox &amp; Restart (Settings › About gets a red dot too). It checks the download's SHA-256, its version and that it's signed by the same signer before swapping it in.</p></details>
       <details class="reveal"><summary>Can I make it my default JSON editor?</summary><p>Yes: Settings › General makes BraceBox the default app for JSON and diff files. For anything else, use Finder's Get Info › Open with › Change All.</p></details>
@@ -991,7 +1157,7 @@ function confetti(el, n = 18, braces = false) { const r = el.getBoundingClientRe
 
 /* ───────── File-type ticker ───────── */
 {
-  const FT = [["json", "#FFB627"], ["js", "#FF6FCB"], ["ts", "#3FE0CD"], ["tsx", "#3FE0CD"], ["html", "#FF6FCB"], ["css", "#C9A6FF"], ["scss", "#C9A6FF"], ["xml", "#FFB627"], ["svg", "#3FE0CD"], ["yaml", "#FF6FCB"], ["py", "#FFB627"], ["sh", "#3FE0CD"], ["md", "#C9A6FF"], ["m3u8", "#FF6FCB"], ["mpd", "#FFB627"], ["vtt", "#3FE0CD"], ["srt", "#C9A6FF"], ["ass", "#FF6FCB"], ["ttml", "#FFB627"], ["diff", "#3FE0CD"], ["patch", "#C9A6FF"], ["log", "#FF6FCB"], ["csv", "#FFB627"], ["txt", "#3FE0CD"]];
+  const FT = [["json", "#FFB627"], ["js", "#FF6FCB"], ["ts", "#3FE0CD"], ["tsx", "#3FE0CD"], ["html", "#FF6FCB"], ["css", "#C9A6FF"], ["scss", "#C9A6FF"], ["xml", "#FFB627"], ["svg", "#3FE0CD"], ["yaml", "#FF6FCB"], ["py", "#FFB627"], ["sh", "#3FE0CD"], ["md", "#C9A6FF"], ["m3u8", "#FF6FCB"], ["mpd", "#FFB627"], ["vtt", "#3FE0CD"], ["srt", "#C9A6FF"], ["ass", "#FF6FCB"], ["sbv", "#3FE0CD"], ["ttml", "#FFB627"], ["vast.xml", "#C9A6FF"], ["diff", "#3FE0CD"], ["patch", "#C9A6FF"], ["log", "#FF6FCB"], ["csv", "#FFB627"], ["txt", "#3FE0CD"]];
   const html = FT.map(([e, c]) => `<span class="ft"><i style="--c:${c}"></i>.${e}</span>`).join("");
   $("ticker").innerHTML = html + html.replace(/<span class="ft">/g, '<span class="ft" aria-hidden="true">');
 }
@@ -1097,7 +1263,7 @@ const uname = c => "U+" + c.toString(16).toUpperCase().padStart(4, "0") + " " + 
 const glyph = c => c === 32 ? "·" : c === 9 ? "→" : c === 0xAD ? "-" : (c === 0xA0 || c === 0x202F || c === 0x3000 || (c >= 0x2000 && c <= 0x200A)) ? "·" : (c === 0x200E || c === 0x200F || (c >= 0x202A && c <= 0x202E)) ? "⇄" : c < 32 ? String.fromCharCode(0x2400 + c) : c === 0x7F ? "␡" : "▯";
 
 // Syntax colouring of one line: fills cls with 0 plain, 1 punctuation, 2 key, 3 string, 4 number, 5 literal, 6 comment.
-const CLS = ["", "p", "k", "s", "n", "l", "cm"], MK = ["", "m", "mc", "er", "dc"];
+const CLS = ["", "p", "k", "s", "n", "l", "cm"], MK = ["", "m", "mc", "er", "dc", "lk", "wn"];
 const JRE = /"(?:[^"\\]|\\.)*"?|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\b(?:true|false|null)\b|[{}\[\],:]/g, COLON = /\s*:/y;
 function tokJSON(t, L, cls) {
   JRE.lastIndex = 0; let m;
@@ -1147,7 +1313,7 @@ function tokCode(t, L, cls, hash) {
 const CARET = '<i class="caret"></i>';
 function lineHTML(t, lang, o = {}) {
   const L = Math.min(t.length, MAXC), cls = new Uint8Array(L);
-  if (lang === "json") tokJSON(t, L, cls); else if (lang === "yaml") tokYAML(t, L, cls); else if (lang === "code") tokCode(t, L, cls, false); else if (lang === "hash") tokCode(t, L, cls, true);
+  if (lang === "json") tokJSON(t, L, cls); else if (lang === "yaml") tokYAML(t, L, cls); else if (lang === "code") tokCode(t, L, cls, false); else if (lang === "hash") tokCode(t, L, cls, true); else if (lang === "hls") tokHLS(t, L, cls);
   let mk = null;
   if (o.marks && o.marks.length) { mk = new Uint8Array(L + 1); for (const [s, e, k] of o.marks) mk.fill(k, Math.min(s, L), Math.min(e, L + 1)); }
   const sp = !!o.special, caret = o.caret == null ? -1 : o.caret;
@@ -1265,13 +1431,14 @@ let cur = null, uid = 0, special = false, chW = 7.8, gwPx = 60, toastT = 0;
 
 function toast(msg, ms = 2600) { const t = $("toast"); t.innerHTML = msg; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), ms); }
 
-const EXT = { json: ["json", "JSON"], geojson: ["json", "JSON"], jsonc: ["json", "JSON"], yaml: ["yaml", "YAML"], yml: ["yaml", "YAML"], js: ["code", "JavaScript"], mjs: ["code", "JavaScript"], cjs: ["code", "JavaScript"], jsx: ["code", "JavaScript"], ts: ["code", "TypeScript"], tsx: ["code", "TypeScript"], css: ["code", "CSS"], scss: ["code", "SCSS"], less: ["code", "Less"], html: ["code", "HTML"], htm: ["code", "HTML"], xml: ["code", "XML"], svg: ["code", "SVG"], py: ["hash", "Python"], sh: ["hash", "Shell Script"], bash: ["hash", "Shell Script"], zsh: ["hash", "Shell Script"], toml: ["hash", "TOML"], rb: ["hash", "Ruby"], md: ["text", "Markdown"], txt: ["text", "Plain Text"], log: ["text", "Plain Text"], csv: ["text", "Plain Text"] };
+const EXT = { json: ["json", "JSON"], geojson: ["json", "JSON"], jsonc: ["json", "JSON"], yaml: ["yaml", "YAML"], yml: ["yaml", "YAML"], js: ["code", "JavaScript"], mjs: ["code", "JavaScript"], cjs: ["code", "JavaScript"], jsx: ["code", "JavaScript"], ts: ["code", "TypeScript"], tsx: ["code", "TypeScript"], css: ["code", "CSS"], scss: ["code", "SCSS"], less: ["code", "Less"], html: ["code", "HTML"], htm: ["code", "HTML"], xml: ["code", "XML"], svg: ["code", "SVG"], py: ["hash", "Python"], sh: ["hash", "Shell Script"], bash: ["hash", "Shell Script"], zsh: ["hash", "Shell Script"], toml: ["hash", "TOML"], rb: ["hash", "Ruby"], m3u8: ["hls", "HLS Playlist"], m3u: ["hls", "HLS Playlist"], md: ["text", "Markdown"], txt: ["text", "Plain Text"], log: ["text", "Plain Text"], csv: ["text", "Plain Text"] };
 function langOf(name, text) {
   const ext = (name.match(/\.([^.]+)$/) || [])[1];
   const e = ext && EXT[ext.toLowerCase()];
   if (e) return e;
   const first = (text.match(/^\s*(\S)/) || [])[1];
   if (first === "{" || first === "[") return ["json", "JSON"];
+  if (/^\uFEFF?\s*#EXTM3U/.test(text)) return ["hls", "HLS Playlist"];
   if (/^#!.*\b(ba|z)?sh\b/.test(text)) return ["hash", "Shell Script"];
   if (/^#!.*python/.test(text)) return ["hash", "Python"];
   return ["text", "Plain Text"];
@@ -1305,6 +1472,7 @@ function analyze(d) {
   if (d.lang === "json") { const text = L.join("\n"); if (text.trim()) applyScan(d, runScan(text), text); }
   else if (d.lang === "yaml" || (d.lang === "hash" && d.langName === "Python")) indentFolds(d);
   else if (d.lang === "code" || d.lang === "hash") bracketFolds(d);
+  else if (d.lang === "hls") { d.hls = inspectHLS(d); if (d.hls.errs + d.hls.warns) d.hadProbs = true; }
 }
 function applyScan(d, r, text) {
   const fe = d.foldEnd, p = r.pairs;
@@ -1382,12 +1550,17 @@ function rowHTML(d, L) {
     if (d.del.has(L)) cb += '<i class="cb d"></i>';
     if (folded && !k) { for (let q = L + 1; q <= fe; q++) if (d.chg[q] || d.del.has(q)) { cb += '<i class="cb dot"></i>'; break; } }
   }
-  const marks = matchesOn(d, L), errC = d.err && d.err.l === L ? d.err.c : -1;
+  let marks = matchesOn(d, L), errC = d.err && d.err.l === L ? d.err.c : -1, rc = "";
   if (errC >= 0) marks.push([errC, errC + 1, 3]);
+  if (d.lang === "hls" && d.hls) {
+    const lk = d.hls.links.get(L), pr = d.hls.pm.get(L);
+    if (lk) marks = lk.map(([a, b]) => [a, b, 5]).concat(marks);
+    if (pr) { let sev = ""; for (const p of pr) { if (p.sev === "i") continue; marks.push([p.c0, p.c1, p.sev === "e" ? 3 : 6]); if (p.sev === "e" || !sev) sev = p.sev; } if (sev) { cb += `<i class="pm ${sev}"></i>`; rc = sev === "e" ? " erl" : " wnl"; } }
+  }
   const got = d.grem ? new Set([...d.grem.got].filter(k => k.startsWith(L + ":")).map(k => +k.split(":")[1])) : null;
   let c = lineHTML(t, d.lang, { caret: isCur ? d.caret.c : -1, special, marks, got });
   if (folded) c += `<button class="fpill" data-u="${L}" tabindex="-1" aria-label="Unfold">⋯</button><span class="tail">${lineHTML(d.lines[fe].trimStart(), d.lang)}</span>`;
-  return `<div class="r${isCur ? " cur" : ""}${errC >= 0 ? " erl" : ""}${d.hit === L ? " hit" : ""}" data-l="${L}"><div class="g">${cb}${L + 1}${canFold ? `<button class="chev${folded ? " f" : ""}" data-f="${L}" tabindex="-1" aria-label="${folded ? "Unfold" : "Fold"} line ${L + 1}"></button>` : ""}</div><div class="c">${c}</div></div>`;
+  return `<div class="r${isCur ? " cur" : ""}${errC >= 0 ? " erl" : rc}${d.hit === L ? " hit" : ""}" data-l="${L}"><div class="g">${cb}${L + 1}${canFold ? `<button class="chev${folded ? " f" : ""}" data-f="${L}" tabindex="-1" aria-label="${folded ? "Unfold" : "Fold"} line ${L + 1}"></button>` : ""}</div><div class="c">${c}</div></div>`;
 }
 function render() {
   const d = cur; if (!d || d.kind !== "text") return;
@@ -1462,6 +1635,7 @@ ed.addEventListener("click", e => {
   const fp = e.target.closest(".fpill"); if (fp) { toggleFold(+fp.dataset.u); focusIn(); return; }
   const sel = getSelection(); if (sel && !sel.isCollapsed && ed.contains(sel.anchorNode)) return;
   const p = hitTest(e.clientX, e.clientY); setCaret(p.l, p.c); focusIn();
+  if ((isMac ? e.metaKey : e.ctrlKey) && d.lang === "hls") { const u = linkAt(d, p.l, p.c); if (u) openLink(u); }
 });
 
 /* Folding */
@@ -1571,6 +1745,8 @@ function afterEdit() {
     if (find.open && find.q) runSearch(true);
     status(); tabsUI(); schedule();
     if (d.name === "broken.json" && !d.err && !questDone.has("fix")) { quest("fix"); toast("Valid JSON. Nice fix!"); }
+    if (d.lang === "hls" || win.classList.contains("insp-on")) renderInsp();
+    if (d.lang === "hls" && d.hadProbs && !(d.hls.errs + d.hls.warns) && !questDone.has("streamfix")) { quest("streamfix"); toast("No errors, no warnings. That stream is ready to ship.", 3600); }
   };
   if (big) { buildRows(d); clearTimeout(anaT); anaT = setTimeout(go, 250); } else go();
   metrics(d); scrollToCaret(); status();
@@ -1653,8 +1829,15 @@ function status() {
   if (d.lang === "json") {
     if (d.err) { sVal.className = "val bad"; sVal.textContent = `Line ${d.err.l + 1}, Column ${d.err.c + 1}: ${d.err.msg}`; sVal.title = sVal.textContent; sShow.classList.add("on"); }
     else { sVal.className = "val"; sVal.textContent = d.lines.length === 1 && !d.lines[0] ? "Empty" : "Valid JSON"; sVal.title = ""; sShow.classList.remove("on"); }
+  } else if (d.lang === "hls" && d.hls) {
+    const H = d.hls, here = (H.pm.get(d.caret.l) || []).filter(p => p.sev !== "i"), ex = here.length ? "" : explainAt(d);
+    if (here.length) { sVal.className = "val bad"; sVal.textContent = `Line ${d.caret.l + 1}: ${here[0].msg}`; }
+    else if (ex) { sVal.className = "val plain"; sVal.textContent = ex; }
+    else if (H.errs + H.warns) { sVal.className = "val bad"; sVal.textContent = [H.errs && `${H.errs} ${H.errs === 1 ? "error" : "errors"}`, H.warns && `${H.warns} ${H.warns === 1 ? "warning" : "warnings"}`].filter(Boolean).join(", ") + " · see the inspector"; }
+    else { sVal.className = "val"; sVal.textContent = "HLS · no problems"; }
+    sVal.title = sVal.textContent; sShow.classList.remove("on");
   } else { sVal.className = "val plain"; sVal.textContent = d.langName; sShow.classList.remove("on"); }
-  sLang.textContent = d.lang === "json" ? "JSON" : ""; sFmt.textContent = d.savesAs || "";
+  sLang.textContent = d.lang === "json" ? "JSON" : d.lang === "hls" ? "HLS" : ""; sFmt.textContent = d.savesAs || "";
   const pill = $("savePill");
   if (d.hunks) { pill.className = "savepill on"; pill.textContent = `Edited · ${fmt(d.hunks)} ${d.hunks === 1 ? "change" : "changes"}`; }
   else if (!pill.classList.contains("saved")) pill.className = "savepill";
@@ -1707,7 +1890,7 @@ function switchTo(d) {
     if (find.open) { runSearch(); }
     setTry();
   }
-  tabsUI(); status(); schedule();
+  renderInsp(); tabsUI(); status(); schedule();
   showIntro();
 }
 
@@ -1870,6 +2053,8 @@ win.addEventListener("keydown", e => {
   else if (code === "KeyS") save();
   else if ((code === "KeyZ" || (code === "KeyY" && !isMac)) && !inField) undo(code === "KeyY" || e.shiftKey);
   else if (code === "KeyI" && e.altKey) toggleSpecial();
+  else if (code === "KeyI" && !e.shiftKey && !inField) toggleInsp();
+  else if (code === "Enter" && !e.altKey && !e.shiftKey && !inField && cur.kind === "text" && cur.lang === "hls") { const u = linkAt(cur, cur.caret.l, cur.caret.c); if (u) openLink(u); else toast("Put the cursor on a link first, like a variant's URI"); }
   else if (code === "KeyR" && e.altKey) { $("oRe").click(); }
   else if (code === "ArrowLeft" && e.altKey) collapseAll();
   else if (code === "ArrowRight" && e.altKey) expandAll();
@@ -2137,6 +2322,434 @@ $("thGrid").addEventListener("click", e => { const b = e.target.closest("[data-t
 $("swatches").addEventListener("click", e => { const b = e.target.closest("[data-th]"); if (b) { applyTheme(+b.dataset.th); confetti(b, 10); b.animate([{ transform: "scale(1.2) rotate(-6deg)" }, { transform: "none" }], { duration: 400, easing: "cubic-bezier(.2,.9,.25,1.2)" }); } });
 document.addEventListener("click", e => { if (themesEl.classList.contains("on") && !e.target.closest("#themes")) closeThemes(); });
 
+/* Streaming: HLS checked and explained as you type, a slice of the app's Stream Inspector */
+function tokHLS(t, L, cls) {
+  if (!t) return;
+  if (t[0] !== "#") { cls.fill(3, 0, L); return; }
+  if (!t.startsWith("#EXT")) { cls.fill(6, 0, L); return; }
+  const colon = t.indexOf(":");
+  cls.fill(2, 0, Math.min(L, colon < 0 ? t.length : colon));
+  if (colon < 0 || colon >= L) return;
+  cls[colon] = 1;
+  const re = /([A-Z0-9-]+)=|"[^"]*"?|0[xX][0-9A-Fa-f]+|-?\d+(?:\.\d+)?(?:x\d+)?|[A-Z][A-Z0-9-]*|[,=]/g;
+  re.lastIndex = colon + 1; let m;
+  while ((m = re.exec(t)) && m.index < L) {
+    const s = m.index;
+    if (m[1]) { cls.fill(5, s, Math.min(L, s + m[1].length)); if (s + m[1].length < L) cls[s + m[1].length] = 1; continue; }
+    const c = m[0][0];
+    cls.fill(c === '"' ? 3 : c === "," || c === "=" ? 1 : 4, s, Math.min(L, s + m[0].length));
+  }
+}
+// Attribute list: values without quotes (o), raw text (r), and [start, end, valueStart] in the string (pos).
+function hlsAttrs(s) {
+  const o = {}, r = {}, pos = {}, re = /([A-Z0-9-]+)=("[^"]*"?|[^,]*)/g; let m;
+  while ((m = re.exec(s))) { const v = m[2]; r[m[1]] = v; o[m[1]] = v[0] === '"' ? v.slice(1, v.endsWith('"') && v.length > 1 ? -1 : undefined) : v; pos[m[1]] = [m.index, m.index + m[0].length, m.index + m[1].length + 1]; }
+  return { o, r, pos };
+}
+
+const AVC_P = { 66: "Baseline", 77: "Main", 88: "Extended", 100: "High", 110: "High 10", 122: "High 4:2:2", 244: "High 4:4:4" };
+const AAC_OT = { 2: "AAC-LC", 5: "HE-AAC", 29: "HE-AAC v2", 34: "MP3", 42: "xHE-AAC" };
+const CODEC_N = { "ac-3": "Dolby Digital", "ec-3": "Dolby Digital Plus", "ac-4": "Dolby AC-4", opus: "Opus", flac: "FLAC", fLaC: "FLAC", alac: "Apple Lossless", wvtt: "WebVTT in fMP4", "mp4a.6B": "MP3", "mp4a.69": "MP3" };
+function codecName(c) {
+  let m;
+  if ((m = /^avc[13]\.([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})$/.exec(c))) {
+    const p = parseInt(m[1], 16), k = parseInt(m[2], 16), l = parseInt(m[3], 16);
+    return `H.264 ${p === 66 && k & 0x40 ? "Constrained Baseline" : AVC_P[p] || "profile " + p}, Level ${l === 9 ? "1b" : (l / 10).toFixed(1)}`;
+  }
+  if ((m = /^(?:hvc1|hev1)\.[ABC]?(\d+)\.[0-9A-Fa-f]+\.([LH])(\d+)/.exec(c))) {
+    const P = { 1: "Main", 2: "Main 10", 3: "Main Still Picture", 4: "Range Extensions" }[m[1]] || "profile " + m[1];
+    return `HEVC ${P}, ${m[2] === "H" ? "High" : "Main"} tier, Level ${(m[3] / 30).toFixed(1)}`;
+  }
+  if ((m = /^(?:dvh1|dvhe)\.(\d+)\.(\d+)/.exec(c))) return `Dolby Vision profile ${+m[1]}, level ${+m[2]}`;
+  if ((m = /^av01\.(\d)\.(\d\d)([MH])\.(\d\d)/.exec(c))) {
+    const x = +m[2];
+    return `AV1 ${["Main", "High", "Professional"][+m[1]] || "profile " + m[1]}, Level ${2 + (x >> 2)}.${x & 3}, ${+m[4]}-bit`;
+  }
+  if ((m = /^vp09\.(\d\d)\.(\d\d)\.(\d\d)/.exec(c))) return `VP9 profile ${+m[1]}, Level ${(m[2] / 10).toFixed(1)}, ${+m[3]}-bit`;
+  if ((m = /^mp4a\.40\.(\d+)$/.exec(c))) return AAC_OT[m[1]] || "MPEG-4 audio, object type " + m[1];
+  if (/^stpp/.test(c)) return /im1t/.test(c) ? "TTML in fMP4 (IMSC1 text)" : /im1i/.test(c) ? "TTML in fMP4 (IMSC1 images)" : "TTML in fMP4";
+  return CODEC_N[c] || null;
+}
+
+/* SCTE-35: splice_info_section, field by field, with its CRC */
+function crc32mpeg(b) { let c = 0xFFFFFFFF; for (const x of b) { c ^= x << 24; for (let k = 0; k < 8; k++) c = c & 0x80000000 ? (c << 1) ^ 0x04C11DB7 : c << 1; } return c >>> 0; }
+const ptsTime = t => { const s = t / 90000, h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${(s % 60).toFixed(3).padStart(6, "0")}`; };
+const hx = (n, w = 2) => "0x" + n.toString(16).toUpperCase().padStart(w, "0");
+const SCTE_CMD = { 0: "splice_null", 4: "splice_schedule", 5: "splice_insert", 6: "time_signal", 7: "bandwidth_reservation", 255: "private_command" };
+const SCTE_DESC = { 0: "avail_descriptor", 1: "DTMF_descriptor", 2: "segmentation_descriptor", 3: "time_descriptor", 4: "audio_descriptor" };
+function decodeSCTE(raw) {
+  const s = raw.trim(); let bytes;
+  if (/^0x/i.test(s)) {
+    if (!/^0x[0-9a-f]*$/i.test(s)) return { err: "that isn't hex." };
+    if (s.length % 2) return { err: "an odd number of hex digits." };
+    bytes = []; for (let i = 2; i < s.length; i += 2) bytes.push(parseInt(s.slice(i, i + 2), 16));
+  } else { try { bytes = [...atob(s)].map(c => c.charCodeAt(0)); } catch { return { err: "neither hex (0x…) nor base64." }; } }
+  const f = [], R = { f, bytes: bytes.length }; let bit = 0;
+  const rd = n => { if (bit + n > bytes.length * 8) throw new Error("it ends too early."); let v = 0; for (let i = 0; i < n; i++) { v = v * 2 + ((bytes[bit >> 3] >> (7 - (bit & 7))) & 1); bit++; } return v; };
+  const add = (d, k, v) => f.push([d, k, v]);
+  const spliceTime = d => { if (rd(1)) { rd(6); const p = rd(33); add(d, "pts_time", `${fmt(p)} (${ptsTime(p)})`); return p; } rd(7); add(d, "pts_time", "not given: immediate"); return null; };
+  try {
+    const tid = rd(8); if (tid !== 0xFC) return { err: `table_id is ${hx(tid)}, not 0xFC.` };
+    rd(2); const sap = rd(2), len = rd(12);
+    if (len + 3 !== bytes.length) return { err: `section_length says ${len + 3} bytes, the cue has ${bytes.length}.` };
+    if (crc32mpeg(bytes)) return { err: "the CRC doesn't match. The cue was changed or cut." };
+    add(0, "table_id", "0xFC"); add(0, "sap_type", ["Type 1", "Type 2", "Type 3", "not specified"][sap]);
+    add(0, "protocol_version", rd(8));
+    const enc = rd(1); rd(6); add(0, "encrypted_packet", enc ? "yes" : "no");
+    const adj = rd(33); add(0, "pts_adjustment", fmt(adj)); rd(8);
+    add(0, "tier", hx(rd(12), 3));
+    const clen = rd(12), type = rd(8), start = bit;
+    R.cmd = SCTE_CMD[type] || "reserved " + hx(type);
+    add(0, "splice_command_type", `${type} · ${R.cmd}`);
+    if (type === 5) {
+      const id = rd(32); add(1, "splice_event_id", id); R.event = id;
+      const cancel = rd(1); rd(7);
+      if (cancel) add(1, "splice_event_cancel", "yes: the break is called off");
+      else {
+        const out = rd(1), prog = rd(1), durF = rd(1), imm = rd(1); rd(4);
+        R.out = !!out;
+        add(1, "out_of_network", out ? "yes: leave for the ad" : "no: back to the programme");
+        add(1, "splice_immediate", imm ? "yes" : "no");
+        if (prog && !imm) R.pts = spliceTime(1);
+        if (!prog) { const n = rd(8); for (let i = 0; i < n; i++) { rd(8); if (!imm) spliceTime(2); } add(1, "components", n); }
+        if (durF) { const auto = rd(1); rd(6); const dur = rd(33); R.breakDur = dur / 90000; add(1, "break_duration", `${+(dur / 90000).toFixed(3)} s`); add(1, "auto_return", auto ? "yes" : "no"); }
+        add(1, "unique_program_id", rd(16)); const an = rd(8), ae = rd(8); add(1, "avail", `${an} of ${ae}`);
+      }
+    } else if (type === 6) R.pts = spliceTime(1);
+    bit = start + clen * 8;
+    const dl = rd(16), end = bit + dl * 8; let n = 0;
+    while (bit < end) { const tag = rd(8), l = rd(8); bit += l * 8; n++; add(1, SCTE_DESC[tag] || "descriptor " + hx(tag), `${l} bytes`); }
+    add(0, "descriptors", n || "none");
+    add(0, "CRC_32", hx(((bytes[bytes.length - 4] << 24) | (bytes[bytes.length - 3] << 16) | (bytes[bytes.length - 2] << 8) | bytes[bytes.length - 1]) >>> 0, 8) + " ✓");
+  } catch (e) { return { err: e.message }; }
+  return R;
+}
+
+/* The checks, the panels' numbers, and the links */
+const secs = s => { s = Math.round(s * 1000) / 1000; const m = Math.floor(s / 60), r = +(s - m * 60).toFixed(3); return m ? `${m}:${String(Math.floor(r)).padStart(2, "0")}${r % 1 ? (r % 1).toFixed(3).slice(1).replace(/0+$/, "") : ""}` : `${r} s`; };
+function inspectHLS(d) {
+  const L = d.lines, P = [], links = new Map(), H = { probs: P, links };
+  const prob = (l, c0, c1, sev, msg) => P.push({ l, c0, c1: Math.max(c1, c0 + 1), sev, msg });
+  const link = (l, c0, c1, uri) => { if (!uri) return; if (!links.has(l)) links.set(l, []); links.get(l).push([c0, c1, uri]); };
+  const tagOf = t => { const ci = t.indexOf(":"); return { tag: t.slice(1, ci < 0 ? t.length : ci), rest: ci < 0 ? "" : t.slice(ci + 1), off: ci + 1 }; };
+  const attrLink = (l, off, a, k = "URI") => { const p = a.pos[k]; if (p && a.o[k]) link(l, off + p[2] + (a.r[k][0] === '"' ? 1 : 0), off + p[2] + (a.r[k][0] === '"' ? 1 : 0) + a.o[k].length, a.o[k]); };
+  let first = 0; while (first < L.length - 1 && !L[first].trim()) first++;
+  if (L[first].replace(/^﻿/, "").trim() !== "#EXTM3U") prob(first, 0, L[first].length, "e", "The first line must be #EXTM3U.");
+  const master = L.some(t => t.startsWith("#EXT-X-STREAM-INF"));
+  H.kind = master ? "master" : "media";
+  if (master) {
+    const media = [], vars = [], ifr = [];
+    for (let l = 0; l < L.length; l++) {
+      const t = L[l]; if (!t.startsWith("#EXT")) continue;
+      const { tag, rest, off } = tagOf(t);
+      if (tag === "EXT-X-MEDIA") {
+        const a = hlsAttrs(rest); media.push({ l, a: a.o }); attrLink(l, off, a);
+        const miss = ["TYPE", "GROUP-ID", "NAME"].filter(k => !a.o[k]);
+        if (miss.length) prob(l, 0, off - 1, "e", `EXT-X-MEDIA needs ${miss.join(", ")}.`);
+        if (a.o.TYPE === "CLOSED-CAPTIONS" && !/^(CC[1-4]|SERVICE([1-9]|[1-5]\d|6[0-3]))$/.test(a.o["INSTREAM-ID"] || "")) prob(l, 0, off - 1, "e", "Closed captions need INSTREAM-ID: CC1 to CC4, or SERVICE1 to SERVICE63.");
+        if (a.o.TYPE !== "CLOSED-CAPTIONS" && a.o.TYPE && !a.o.URI && a.o.TYPE !== "AUDIO") prob(l, 0, off - 1, "e", `A ${a.o.TYPE.toLowerCase()} rendition needs a URI.`);
+        if (a.o.FORCED === "YES" && a.o.AUTOSELECT !== "YES") prob(l, off + a.pos.FORCED[0], off + a.pos.FORCED[1], "w", "Forced subtitles without AUTOSELECT=YES: players won't pick them by themselves.");
+        if (a.o.DEFAULT === "YES" && a.o.AUTOSELECT === "NO") prob(l, off + a.pos.AUTOSELECT[0], off + a.pos.AUTOSELECT[1], "e", "DEFAULT=YES needs AUTOSELECT=YES.");
+      } else if (tag === "EXT-X-STREAM-INF") {
+        const a = hlsAttrs(rest); let u = l + 1;
+        while (u < L.length && (!L[u].trim() || (L[u].startsWith("#") && !L[u].startsWith("#EXT")))) u++;
+        const uri = u < L.length && !L[u].startsWith("#") ? L[u].trim() : null;
+        const v = { l, a: a.o, r: a.r, pos: a.pos, off, uri, bw: +a.o.BANDWIDTH || 0 };
+        vars.push(v);
+        if (!a.o.BANDWIDTH) prob(l, 0, off - 1, "e", "EXT-X-STREAM-INF needs BANDWIDTH.");
+        if (!a.o.CODECS) prob(l, 0, off - 1, "w", "No CODECS: players have to download a segment before they know whether they can play it.");
+        else { let at = off + a.pos.CODECS[2] + 1; for (const c of a.o.CODECS.split(",")) { if (!codecName(c.trim())) prob(l, at, at + c.length, "w", `Unknown codec "${c.trim()}".`); at += c.length + 1; } }
+        if (a.o["AVERAGE-BANDWIDTH"] && +a.o["AVERAGE-BANDWIDTH"] > v.bw) prob(l, off + a.pos["AVERAGE-BANDWIDTH"][0], off + a.pos["AVERAGE-BANDWIDTH"][1], "w", "AVERAGE-BANDWIDTH is higher than BANDWIDTH, the peak.");
+        if (!uri) prob(l, 0, t.length, "e", "A variant needs its playlist's URI on the next line.");
+        else link(u, L[u].indexOf(uri), L[u].indexOf(uri) + uri.length, uri);
+      } else if (tag === "EXT-X-I-FRAME-STREAM-INF") {
+        const a = hlsAttrs(rest); ifr.push({ l, a: a.o, bw: +a.o.BANDWIDTH || 0 }); attrLink(l, off, a);
+        if (!a.o.URI) prob(l, 0, off - 1, "e", "An I-frame playlist needs a URI.");
+      }
+    }
+    const groups = {}; for (const m of media) (groups[m.a.TYPE + ":" + m.a["GROUP-ID"]] ||= []).push(m);
+    for (const v of vars) for (const k of ["AUDIO", "SUBTITLES", "CLOSED-CAPTIONS"]) {
+      if (v.a[k] == null || v.r[k] === "NONE") continue;
+      if (!groups[k + ":" + v.a[k]]) prob(v.l, v.off + v.pos[k][0], v.off + v.pos[k][1], "e", `No EXT-X-MEDIA with TYPE=${k} and GROUP-ID "${v.a[k]}".`);
+    }
+    const none = vars.filter(v => v.r["CLOSED-CAPTIONS"] === "NONE");
+    if (none.length && none.length < vars.length) for (const v of none) prob(v.l, v.off + v.pos["CLOSED-CAPTIONS"][0], v.off + v.pos["CLOSED-CAPTIONS"][1], "w", `CLOSED-CAPTIONS=NONE on ${none.length} of ${vars.length} variants. It has to be on all of them or none, or captions vanish when a player switches.`);
+    if (Object.keys(groups).some(k => k.startsWith("SUBTITLES:"))) {
+      const wo = vars.filter(v => !v.a.SUBTITLES);
+      if (wo.length && wo.length < vars.length) for (const v of wo) prob(v.l, 0, v.off - 1, "w", "No SUBTITLES group here, but the other variants have one: subtitles disappear when a player switches to this one.");
+    }
+    if (vars.length && !ifr.length) prob(vars[0].l, 0, vars[0].off - 1, "i", "No I-frame playlist: players can't show thumbnails while you scrub.");
+    Object.assign(H, { vars: vars.slice().sort((a, b) => b.bw - a.bw), media, ifr });
+  } else {
+    let target = null, endlist = false, type = "", pend = null, ad = null, disc = false, tpos = 0;
+    const segs = [], breaks = [], cues = [], discs = [];
+    for (let l = 0; l < L.length; l++) {
+      const t = L[l], s = t.trim(); if (!s) continue;
+      if (s[0] !== "#") {
+        const c0 = t.indexOf(s); link(l, c0, c0 + s.length, s);
+        if (!pend) { prob(l, c0, c0 + s.length, "e", "A segment URI without an EXTINF before it."); continue; }
+        segs.push({ l: pend.l, c0: pend.c0, c1: pend.c1, dur: pend.dur, ad: !!ad, start: tpos, disc: pend.disc });
+        tpos += pend.dur; if (ad) ad.actual += pend.dur; pend = null; continue;
+      }
+      if (!s.startsWith("#EXT")) continue;
+      const { tag, rest, off } = tagOf(t);
+      if (tag === "EXT-X-TARGETDURATION") { target = parseFloat(rest); if (!/^\d+$/.test(rest.trim())) prob(l, off, t.length, "e", "TARGETDURATION has to be a whole number of seconds."); }
+      else if (tag === "EXT-X-ENDLIST") endlist = true;
+      else if (tag === "EXT-X-PLAYLIST-TYPE") type = rest.trim();
+      else if (tag === "EXTINF") {
+        const m = /^\s*(\d+(?:\.\d+)?)/.exec(rest);
+        if (pend) prob(pend.l, 0, 7, "e", "EXTINF without a segment URI after it.");
+        if (!m) { prob(l, off, t.length, "e", "EXTINF needs the segment's duration in seconds."); pend = null; continue; }
+        pend = { l, dur: +m[1], c0: off + m.index + m[0].length - m[1].length, c1: off + m.index + m[0].length, disc }; disc = false;
+      }
+      else if (tag === "EXT-X-DISCONTINUITY") { disc = true; discs.push(l); }
+      else if (tag === "EXT-X-MAP" || tag === "EXT-X-KEY") { const a = hlsAttrs(rest); attrLink(l, off, a); if (!a.o.URI && !(tag === "EXT-X-KEY" && a.o.METHOD === "NONE")) prob(l, 0, off - 1, "e", `${tag} needs a URI.`); }
+      else if (tag === "EXT-X-CUE-OUT") {
+        const m = /(\d+(?:\.\d+)?)/.exec(rest);
+        if (ad && ad.end == null) prob(l, 0, t.length, "w", `A new CUE-OUT inside the ad break from line ${ad.l + 1}, which never got its CUE-IN.`);
+        ad = { l, planned: m ? +m[1] : null, actual: 0, start: tpos }; breaks.push(ad);
+      }
+      else if (tag === "EXT-X-CUE-IN") { if (!ad) prob(l, 0, t.length, "w", "CUE-IN without a CUE-OUT before it."); else { ad.end = l; ad = null; } }
+      else if (tag === "EXT-X-DATERANGE") {
+        const a = hlsAttrs(rest);
+        if (!a.o.ID) prob(l, 0, off - 1, "e", "EXT-X-DATERANGE needs an ID.");
+        if (!a.o["START-DATE"]) prob(l, 0, off - 1, "e", "EXT-X-DATERANGE needs a START-DATE.");
+        for (const k of ["SCTE35-OUT", "SCTE35-IN", "SCTE35-CMD"]) {
+          if (a.o[k] == null) continue;
+          const dec = decodeSCTE(a.o[k]), p = a.pos[k], pl = a.o["PLANNED-DURATION"] != null ? +a.o["PLANNED-DURATION"] : null;
+          cues.push({ l, k, dec });
+          if (dec.err) prob(l, off + p[2], off + p[1], "e", "The SCTE-35 cue doesn't decode: " + dec.err);
+          else if (k === "SCTE35-OUT" && pl != null && dec.breakDur != null && Math.abs(pl - dec.breakDur) > .05) prob(l, off + a.pos["PLANNED-DURATION"][0], off + a.pos["PLANNED-DURATION"][1], "w", `PLANNED-DURATION is ${pl} s, but its SCTE-35 cue says ${+dec.breakDur.toFixed(3)} s.`);
+        }
+      }
+    }
+    if (pend) prob(pend.l, 0, 7, "e", "EXTINF without a segment URI after it.");
+    if (ad && ad.end == null) prob(ad.l, 0, L[ad.l].length, "w", "This ad break never ends: there's no CUE-IN after it.");
+    if (target == null) prob(first, 0, L[first].length, "e", "No EXT-X-TARGETDURATION: players can't tell how long segments may be.");
+    else for (const g of segs) if (Math.round(g.dur) > target) prob(g.l, g.c0, g.c1, "e", `EXTINF ${g.dur} rounds to ${Math.round(g.dur)} s, over the target duration of ${target} s.`);
+    for (const b of breaks) if (b.planned != null && b.end != null && Math.abs(b.planned - b.actual) > .05) prob(b.l, 0, L[b.l].length, "w", `Ad break planned for ${secs(b.planned)}, but its segments last ${secs(b.actual)}.`);
+    Object.assign(H, { target, endlist, type, segs, breaks, cues, discs, total: tpos });
+  }
+  P.sort((a, b) => a.l - b.l || a.c0 - b.c0);
+  H.pm = new Map(); for (const p of P) { if (!H.pm.has(p.l)) H.pm.set(p.l, []); H.pm.get(p.l).push(p); }
+  H.errs = P.filter(p => p.sev === "e").length; H.warns = P.filter(p => p.sev === "w").length;
+  return H;
+}
+
+/* What's under the cursor, in the status bar */
+const HLS_TAG = {
+  EXTM3U: "Marks the file as an HLS playlist. Has to be the first line.",
+  "EXT-X-VERSION": "The protocol version the playlist needs. Older players refuse it.",
+  "EXT-X-INDEPENDENT-SEGMENTS": "Every segment starts with a keyframe, so players can switch at any segment.",
+  "EXT-X-MEDIA": "An alternative rendition: an audio language, subtitles or closed captions.",
+  "EXT-X-STREAM-INF": "A variant, one rung of the bitrate ladder. Its playlist's URI is on the next line.",
+  "EXT-X-I-FRAME-STREAM-INF": "An I-frame playlist: keyframes only, for thumbnails and fast-forward.",
+  "EXT-X-TARGETDURATION": "The longest segment, in whole seconds. Every EXTINF has to round to this or less.",
+  "EXT-X-MEDIA-SEQUENCE": "The number of the first segment. Live players count from it.",
+  "EXT-X-PLAYLIST-TYPE": "VOD: the playlist never changes. EVENT: segments are only ever added.",
+  "EXT-X-MAP": "The initialization segment the fMP4 segments after it need.",
+  "EXT-X-PROGRAM-DATE-TIME": "The wall-clock time of the next segment's first frame.",
+  EXTINF: "The next segment's duration in seconds, then an optional title.",
+  "EXT-X-DATERANGE": "A dated event in the stream. Here: an ad break, with its SCTE-35 cue.",
+  "EXT-X-CUE-OUT": "The ad break starts: the stream leaves the programme for this many seconds.",
+  "EXT-X-CUE-IN": "The ad break ends: back to the programme.",
+  "EXT-X-DISCONTINUITY": "Encoder, timestamps or format change here. Players reset their decoders.",
+  "EXT-X-ENDLIST": "No more segments will be added: the playlist is complete.",
+  "EXT-X-KEY": "How the segments after it are encrypted, and where the key is.",
+  "EXT-X-BYTERANGE": "The segment is this many bytes, at this offset, of the file on the next line.",
+  "EXT-X-I-FRAMES-ONLY": "Each segment is a single keyframe.",
+};
+const HLS_ATTR = {
+  BANDWIDTH: "Peak bitrate in bits per second, with the renditions it plays with.",
+  "AVERAGE-BANDWIDTH": "Average bitrate in bits per second.",
+  RESOLUTION: "Width × height of the video, in pixels.",
+  "FRAME-RATE": "The highest frame rate of the video.",
+  AUDIO: "The group of audio renditions this variant plays with.",
+  SUBTITLES: "The group of subtitle renditions this variant offers.",
+  "CLOSED-CAPTIONS": "The captions in this variant's video. NONE: there aren't any.",
+  "VIDEO-RANGE": "SDR, or HDR: PQ (HDR10, Dolby Vision) or HLG.",
+  TYPE: "AUDIO, VIDEO, SUBTITLES or CLOSED-CAPTIONS.",
+  "GROUP-ID": "The group this rendition belongs to. Variants name it.",
+  LANGUAGE: "The rendition's language, as an RFC 5646 tag.",
+  NAME: "What players show in their audio and subtitle menus.",
+  DEFAULT: "Play this one unless the viewer picks another.",
+  AUTOSELECT: "Players may pick this one by themselves, for the viewer's language and settings.",
+  FORCED: "Subtitles for foreign dialogue and signs, shown even with subtitles off.",
+  CHARACTERISTICS: "Accessibility traits, like subtitles for the deaf and hard of hearing (SDH).",
+  "INSTREAM-ID": "Which caption channel in the video: CC1 to CC4 for CEA-608.",
+  CHANNELS: "The audio channel count.",
+  URI: "The rendition's playlist. ⌘-click to open it.",
+  ID: "Identifies the date range. Unique in the playlist.",
+  "START-DATE": "When the event starts, on the PROGRAM-DATE-TIME clock.",
+  "PLANNED-DURATION": "How long the break is meant to be, in seconds.",
+  METHOD: "NONE, AES-128 or SAMPLE-AES.",
+};
+function explainAt(d) {
+  const t = d.lines[d.caret.l] || "", c = d.caret.c, s = t.trim();
+  if (!s) return "";
+  if (s[0] !== "#") return /\.m3u8(\?|$)/i.test(s) ? "Playlist URI · " + keyName("⌘") + "-click or " + keyName("⌘↩") + " opens it in a tab" : "Segment URI · in the app, " + keyName("⌘") + "-click fetches the segment and explains it";
+  if (!s.startsWith("#EXT")) return "";
+  const ci = t.indexOf(":"), tag = t.slice(1, ci < 0 ? t.length : ci);
+  if (ci < 0 || c <= ci) return HLS_TAG[tag] ? `${tag} · ${HLS_TAG[tag]}` : "";
+  const rest = t.slice(ci + 1), a = hlsAttrs(rest), at = c - ci - 1;
+  for (const k in a.pos) {
+    const [s0, s1, v0] = a.pos[k]; if (at < s0 || at > s1) continue;
+    if (k === "CODECS") {
+      let p = v0 + (a.r[k][0] === '"' ? 1 : 0);
+      for (const cd of a.o[k].split(",")) { if (at >= p && at <= p + cd.length) { const n = codecName(cd.trim()); return n ? `${cd.trim()} · ${n}` : `${cd.trim()} · not a codec BraceBox knows`; } p += cd.length + 1; }
+      return "CODECS · every codec the variant uses, so players know before they download anything";
+    }
+    if (/^SCTE35-/.test(k)) { const r = decodeSCTE(a.o[k]); return r.err ? `${k} · doesn't decode: ${r.err}` : `${k} · SCTE-35 ${r.cmd}${r.breakDur != null ? `, a ${+r.breakDur.toFixed(3)} s break` : ""}. Decoded in the inspector.`; }
+    if (k === "RESOLUTION" && /^\d+x\d+$/.test(a.o[k])) { const [w, h] = a.o[k].split("x").map(Number); return `RESOLUTION · ${w} × ${h} pixels${h >= 2160 ? ", 4K" : h >= 1080 ? ", Full HD" : h >= 720 ? ", HD" : ""}`; }
+    if (k === "BANDWIDTH" || k === "AVERAGE-BANDWIDTH") return `${k} · ${(+a.o[k] / 1e6).toFixed(2)} Mbit/s. ${HLS_ATTR[k]}`;
+    return HLS_ATTR[k] ? `${k} · ${HLS_ATTR[k]}` : "";
+  }
+  return HLS_TAG[tag] ? `${tag} · ${HLS_TAG[tag]}` : "";
+}
+
+/* The Stream Inspector panel */
+const insp = $("insp");
+const inspOn = d => !!d && d.kind === "text" && d.lang === "hls" && !d.pending && !d.inspOff;
+const mbps = b => b >= 1e6 ? (b / 1e6).toFixed(1) + " Mb/s" : Math.round(b / 1e3) + " kb/s";
+function renderInsp() {
+  const d = cur, on = inspOn(d), was = win.classList.contains("insp-on");
+  win.classList.toggle("insp-on", on); $("tInsp").classList.toggle("on", on);
+  if (was !== on && d && d.kind === "text") { metrics(d); schedule(); }
+  if (!on) { if (insp.innerHTML) insp.innerHTML = ""; return; }
+  const H = d.hls, go = (l, c = 0) => `data-go="${l}:${c}"`, st = insp.scrollTop;
+  let h = `<div class="in-h"><b>Stream Inspector</b><span>HLS · ${H.kind === "master" ? "master" : "media"}</span><button type="button" class="in-x" data-insp-x aria-label="Close the inspector">✕</button></div>`;
+  if (H.kind === "master") {
+    const n = t => H.media.filter(m => m.a.TYPE === t).length;
+    const pl = (k, one, many) => `<span>${k} ${k === 1 ? one : many}</span>`;
+    h += `<div class="in-sum">${pl(H.vars.length, "variant", "variants")}${pl(n("AUDIO"), "audio track", "audio tracks")}${pl(n("SUBTITLES"), "subtitle track", "subtitle tracks")}${pl(n("CLOSED-CAPTIONS"), "caption channel", "caption channels")}${pl(H.ifr.length, "I-frame playlist", "I-frame playlists")}</div>`;
+  } else {
+    h += `<div class="in-sum"><span>${esc(H.type || (H.endlist ? "VOD" : "Live"))}</span><span>${H.segs.length} segment${H.segs.length === 1 ? "" : "s"}</span><span>${secs(H.total)}</span><span>target ${H.target ?? "?"} s</span><span>${H.breaks.length} ad break${H.breaks.length === 1 ? "" : "s"}</span></div>`;
+  }
+  const shown = H.probs.filter(p => p.sev !== "i").length;
+  h += `<div class="in-sec"><h5>Problems${shown ? ` <em>${shown}</em>` : ""}</h5>`;
+  h += H.probs.length ? `<ul class="in-pr">${H.probs.map(p => `<li><button type="button" ${go(p.l, p.c0)}><i class="sv ${p.sev}"></i><span><b>Line ${p.l + 1}</b>${esc(p.msg)}</span></button></li>`).join("")}</ul>` : "";
+  if (!shown) h += `<p class="in-ok">✓ No errors or warnings. Ship it.</p>`;
+  h += "</div>";
+  if (H.kind === "master") {
+    const top = Math.max(1, ...H.vars.map(v => v.bw));
+    h += `<div class="in-sec"><h5>Bitrate ladder</h5>` + H.vars.map(v => {
+      const res = /^(\d+)x(\d+)$/.exec(v.a.RESOLUTION || ""), name = res ? res[2] + "p" : v.a.CODECS && !/avc|hvc|hev|av01|vp09|dv/.test(v.a.CODECS) ? "audio only" : "video";
+      const hdr = /PQ|HLG/.test(v.a["VIDEO-RANGE"] || "") ? '<span class="chip hot">HDR</span>' : "";
+      const cs = (v.a.CODECS || "").split(",").map(c => codecName(c.trim()) || c.trim()).filter(Boolean).join(" · ") || "no CODECS";
+      return `<div class="in-v"><button type="button" class="go" ${go(v.l)}><span class="top"><b>${esc(name)}</b>${hdr}<em>${mbps(v.bw)}</em></span><span class="bar"><i style="width:${Math.max(3, v.bw / top * 100).toFixed(1)}%"></i></span><small title="${esc(cs)}">${esc(cs)}</small></button>${v.uri ? `<button type="button" class="in-open" data-open="${esc(v.uri)}" title="Open ${esc(v.uri)}" aria-label="Open ${esc(v.uri)}">↗</button>` : ""}</div>`;
+    }).join("") + "</div>";
+    if (H.media.length) {
+      const TY = { AUDIO: "AUD", SUBTITLES: "SUB", "CLOSED-CAPTIONS": "CC", VIDEO: "VID" };
+      h += `<div class="in-sec"><h5>Renditions</h5>` + H.media.map(m => {
+        const a = m.a, fl = [];
+        if (a.DEFAULT === "YES") fl.push("default"); if (a.FORCED === "YES") fl.push("forced");
+        if (/describes-music-and-sound/.test(a.CHARACTERISTICS || "")) fl.push("SDH");
+        if (a["INSTREAM-ID"]) fl.push(a["INSTREAM-ID"]); if (a.CHANNELS) fl.push(a.CHANNELS + " ch");
+        return `<div class="in-v"><button type="button" class="go row" ${go(m.l)}><span class="ty">${TY[a.TYPE] || "?"}</span><span class="nm">${esc(a.NAME || "(no name)")}<small>${esc([a.LANGUAGE, ...fl].filter(Boolean).join(" · "))}</small></span></button>${a.URI ? `<button type="button" class="in-open" data-open="${esc(a.URI)}" aria-label="Open ${esc(a.URI)}">↗</button>` : ""}</div>`;
+      }).join("") + "</div>";
+    }
+    if (H.ifr.length) h += `<div class="in-sec"><h5>Thumbnails &amp; trick play</h5>` + H.ifr.map(f => `<div class="in-v"><button type="button" class="go row" ${go(f.l)}><span class="ty">I</span><span class="nm">I-frame playlist<small>${esc([f.a.RESOLUTION, mbps(f.bw), codecName(f.a.CODECS || "")].filter(Boolean).join(" · "))}</small></span></button>${f.a.URI ? `<button type="button" class="in-open" data-open="${esc(f.a.URI)}" aria-label="Open ${esc(f.a.URI)}">↗</button>` : ""}</div>`).join("") + "</div>";
+  } else if (H.segs.length) {
+    const W = 268, Hh = 86, top = 14, tot = H.total || 1, mx = Math.max(H.target || 0, ...H.segs.map(s => s.dur)) * 1.1 || 1, y = v => top + (Hh - top) * (1 - v / mx);
+    let svg = `<svg viewBox="0 0 ${W} ${Hh + 16}" role="img" aria-label="Segment durations">`;
+    for (const b of H.breaks) { const x0 = b.start / tot * W, x1 = (b.start + b.actual) / tot * W; svg += `<rect class="adbg" x="${x0.toFixed(1)}" y="0" width="${Math.max(1, x1 - x0).toFixed(1)}" height="${Hh}"/><text x="${(x0 + 3).toFixed(1)}" y="10" class="adt">AD</text>`; }
+    for (const g of H.segs) {
+      const x = g.start / tot * W, w = Math.max(1, g.dur / tot * W - 1.2), bad = H.target != null && Math.round(g.dur) > H.target;
+      if (g.disc) svg += `<line class="dsc" x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="2" y2="${Hh}"/>`;
+      svg += `<rect class="sg${g.ad ? " ad" : ""}${bad ? " bad" : ""}" ${go(g.l, g.c0)} x="${x.toFixed(1)}" y="${y(g.dur).toFixed(1)}" width="${w.toFixed(1)}" height="${(Hh - y(g.dur)).toFixed(1)}" rx="1.5"><title>Line ${g.l + 1}: ${g.dur} s at ${secs(g.start)}</title></rect>`;
+    }
+    if (H.target != null) svg += `<line class="tgt" x1="0" x2="${W}" y1="${y(H.target).toFixed(1)}" y2="${y(H.target).toFixed(1)}"/><text class="tgtt" x="${W - 2}" y="${(y(H.target) - 3).toFixed(1)}" text-anchor="end">target ${H.target} s</text>`;
+    svg += `<text x="0" y="${Hh + 13}">0:00</text><text x="${W}" y="${Hh + 13}" text-anchor="end">${secs(tot)}</text></svg>`;
+    h += `<div class="in-sec"><h5>Segment durations</h5><div class="in-chart">${svg}</div><p class="in-leg"><i class="lg c"></i>programme <i class="lg a"></i>ad <i class="lg d"></i>discontinuity</p></div>`;
+  }
+  if (H.kind === "media" && H.breaks.length) h += `<div class="in-sec"><h5>Ad breaks</h5>` + H.breaks.map((b, i) => {
+    const ok = b.end != null && b.planned != null && Math.abs(b.planned - b.actual) <= .05;
+    return `<div class="in-v"><button type="button" class="go row" ${go(b.l)}><span class="ty ${ok ? "" : "bad"}">${ok ? "✓" : "!"}</span><span class="nm">Break ${i + 1} at ${secs(b.start)}<small>planned ${b.planned == null ? "?" : secs(b.planned)} · segments ${secs(b.actual)}${b.end == null ? " · no CUE-IN" : ""}</small></span></button></div>`;
+  }).join("") + "</div>";
+  if (H.kind === "media" && H.cues.length) h += `<div class="in-sec"><h5>SCTE-35</h5>` + H.cues.map(q => `<details class="in-cue" open><summary ${go(q.l)}>${q.k} <small>line ${q.l + 1}</small></summary>${q.dec.err ? `<p class="in-bad">Doesn't decode: ${esc(q.dec.err)}</p>` : `<div class="in-tree">${q.dec.f.map(([dp, k, v]) => `<div style="--d:${dp}"><span>${esc(k)}</span><b${/✓/.test(v) ? ' class="ok"' : ""}>${esc(v)}</b></div>`).join("")}</div>`}</details>`).join("") + "</div>";
+  h += `<p class="in-note">The app does more here: previews the stream as edited, decodes segments, checks rendition alignment, and reads DASH, VAST/VMAP and subtitles too.</p>`;
+  insp.innerHTML = h; insp.scrollTop = st;
+}
+insp.addEventListener("click", e => {
+  if (e.target.closest("[data-insp-x]")) { toggleInsp(); return; }
+  const o = e.target.closest("[data-open]"); if (o) { openLink(o.dataset.open); return; }
+  const g = e.target.closest("[data-go]"); if (!g || cur.kind !== "text") return;
+  if (g.tagName === "SUMMARY") e.preventDefault();
+  const [l, c] = g.dataset.go.split(":").map(Number);
+  reveal(cur, l); setCaret(l, c); cur.hit = l; scrollToCaret(true); focusIn();
+  setTimeout(() => { cur.hit = -1; schedule(); }, 1300);
+});
+function toggleInsp() {
+  const d = cur;
+  if (!(d.kind === "text" && d.lang === "hls" && !d.pending)) { toast("The Stream Inspector opens for HLS playlists here, like master.m3u8. In the app, for DASH, VAST/VMAP and subtitles too."); return; }
+  d.inspOff = !d.inspOff; renderInsp();
+}
+$("tInsp").addEventListener("click", toggleInsp);
+
+/* Links: ⌘-click (or ⌘↩) opens a playlist in a tab */
+function linkAt(d, l, c) { const H = d.hls, ls = H && H.links.get(l); if (!ls) return null; for (const [a, b, u] of ls) if (c >= a && c <= b) return u; return null; }
+const SAMPLE_T0 = Date.UTC(2026, 11, 15, 20, 0, 0);
+const SCTE_OUT = "0xFC302500000000000000FFF01405000004B77FEFFEC151F998FE002932E0000101010000DC09FF11";
+function playlistFor(name) {
+  const p = name.replace(/\.m3u8$/i, ""), L = ["#EXTM3U", "#EXT-X-VERSION:7", "#EXT-X-TARGETDURATION:6", "#EXT-X-MEDIA-SEQUENCE:0", "#EXT-X-PLAYLIST-TYPE:VOD", "#EXT-X-INDEPENDENT-SEGMENTS"];
+  const seg = (dur, uri) => L.push(`#EXTINF:${dur},`, uri);
+  if (/^subs/.test(p)) { for (let i = 1; i <= 15; i++) seg(i === 15 ? "3.240" : "6.000", `${p}/cue-${String(i).padStart(5, "0")}.vtt`); }
+  else if (/^iframes/.test(p)) { L.splice(1, 1, "#EXT-X-VERSION:7", "#EXT-X-I-FRAMES-ONLY"); L.push(`#EXT-X-MAP:URI="${p.replace("iframes-", "")}/init.mp4"`); for (let i = 1; i <= 15; i++) L.push(`#EXTINF:${i === 15 ? "3.240" : "6.000"},`, `#EXT-X-BYTERANGE:${18000 + (i * 7919) % 9000}@${1220 + (i * 131) % 400}`, `${p.replace("iframes-", "")}/seg-${String(i).padStart(5, "0")}.m4s`); }
+  else {
+    const audio = /^audio/.test(p);
+    L.push(`#EXT-X-MAP:URI="${p}/init.mp4"`, `#EXT-X-PROGRAM-DATE-TIME:${new Date(SAMPLE_T0).toISOString()}`);
+    for (let i = 1; i <= 6; i++) seg(!audio && i === 4 ? "7.500" : "6.000", `${p}/seg-${String(i).padStart(5, "0")}.m4s`);
+    L.push(`#EXT-X-DATERANGE:ID="splice-1207",START-DATE="${new Date(SAMPLE_T0 + (audio ? 36000 : 37500)).toISOString()}",PLANNED-DURATION=30.0,SCTE35-OUT=${SCTE_OUT}`, "#EXT-X-CUE-OUT:30.0", "#EXT-X-DISCONTINUITY", `#EXT-X-MAP:URI="ads/1207/${p}/init.mp4"`);
+    for (let i = 1; i <= 5; i++) seg("6.000", `ads/1207/${p}/ad-${i}.m4s`);
+    L.push("#EXT-X-CUE-IN", "#EXT-X-DISCONTINUITY", `#EXT-X-MAP:URI="${p}/init.mp4"`);
+    for (let i = 7; i <= 11; i++) seg(i === 11 ? "3.240" : "6.000", `${p}/seg-${String(i).padStart(5, "0")}.m4s`);
+  }
+  L.push("#EXT-X-ENDLIST");
+  return L.join("\n") + "\n";
+}
+function openLink(uri) {
+  const name = uri.split(/[?#]/)[0].split("/").pop() || uri;
+  if (/\.m3u8$/i.test(name)) {
+    const d = byName(name);
+    if (d) switchTo(d);
+    else newDoc(name, playlistFor(name), { intro: /^(audio|subs|iframes)/.test(name) ? `${name}, opened from the master. In the app it's fetched from the web, relative to the master.` : `${name}, opened from the master. It has an ad break with a real SCTE-35 cue, and one segment that's too long. The inspector knows which.` });
+    quest("follow"); return;
+  }
+  toast(`<b>${esc(name)}</b>: in the app, ${keyName("⌘")}-click fetches this ${/\.(m4s|mp4|ts|aac|vtt|webvtt)$/i.test(name) ? "segment and explains it: boxes, codecs, timing, keyframes, encryption" : "and opens it"}. This page stays offline.`, 4600);
+}
+const MASTER = `#EXTM3U
+#EXT-X-VERSION:7
+#EXT-X-INDEPENDENT-SEGMENTS
+
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aac",LANGUAGE="en",NAME="English",DEFAULT=YES,AUTOSELECT=YES,CHANNELS="2",URI="audio-en.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aac",LANGUAGE="de",NAME="Deutsch",DEFAULT=NO,AUTOSELECT=YES,CHANNELS="2",URI="audio-de.m3u8"
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",LANGUAGE="en",NAME="English",DEFAULT=NO,AUTOSELECT=YES,URI="subs-en.m3u8"
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",LANGUAGE="en",NAME="English (SDH)",DEFAULT=NO,AUTOSELECT=YES,CHARACTERISTICS="public.accessibility.transcribes-spoken-dialog,public.accessibility.describes-music-and-sound",URI="subs-en-sdh.m3u8"
+#EXT-X-MEDIA:TYPE=CLOSED-CAPTIONS,GROUP-ID="cc",LANGUAGE="en",NAME="English CC",INSTREAM-ID="CC1"
+
+#EXT-X-STREAM-INF:BANDWIDTH=14800000,AVERAGE-BANDWIDTH=11200000,CODECS="hvc1.2.4.L150.B0,mp4a.40.2",RESOLUTION=3840x2160,FRAME-RATE=25,VIDEO-RANGE=PQ,AUDIO="aac",SUBTITLES="subs",CLOSED-CAPTIONS="cc"
+2160p-hdr.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=7800000,AVERAGE-BANDWIDTH=6200000,CODECS="avc1.640028,mp4a.40.2",RESOLUTION=1920x1080,FRAME-RATE=25,AUDIO="aac",SUBTITLES="subs",CLOSED-CAPTIONS="cc"
+1080p.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=4500000,AVERAGE-BANDWIDTH=3600000,CODECS="avc1.64001f,mp4a.40.2",RESOLUTION=1280x720,FRAME-RATE=25,AUDIO="aac",SUBTITLES="subs",CLOSED-CAPTIONS="cc"
+720p.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=2200000,AVERAGE-BANDWIDTH=1800000,CODECS="avc1.4d401e,mp4a.40.2",RESOLUTION=854x480,FRAME-RATE=25,AUDIO="aac",SUBTITLES="subs",CLOSED-CAPTIONS=NONE
+480p.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=900000,AVERAGE-BANDWIDTH=750000,CODECS="avc1.42e01e,mp4a.40.2",RESOLUTION=640x360,FRAME-RATE=25,AUDIO="aac",SUBTITLES="subs",CLOSED-CAPTIONS="cc"
+360p.m3u8
+
+#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=980000,CODECS="avc1.640028",RESOLUTION=1920x1080,URI="iframes-1080p.m3u8"
+`;
+$("tryStream").addEventListener("click", () => {
+  const m = byName("master.m3u8") || newDoc("master.m3u8", MASTER, { intro: MASTER_INTRO });
+  win.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "center" });
+  switchTo(m);
+});
+const MASTER_INTRO = "An HLS master playlist. The Stream Inspector checks it as you type: there's one warning. " + keyName("⌘") + "-click a variant to open it.";
+addEventListener("keydown", e => { if (e.key === "Meta" || e.key === "Control") win.classList.add("cmd"); });
+addEventListener("keyup", e => { if (e.key === "Meta" || e.key === "Control") win.classList.remove("cmd"); });
+addEventListener("blur", () => win.classList.remove("cmd"));
+
 /* Things to try */
 const QUESTS = [
   ["fold", "Fold a block", "Click a chevron in the gutter.", () => { switchTo(docs[0]); toast("Click a chevron next to a line number"); }],
@@ -2144,6 +2757,8 @@ const QUESTS = [
   ["fix", "Fix broken.json", "Show Error, then type the missing bits.", () => { switchTo(byName("broken.json")); showError(); }],
   ["gremlins", "Catch five invisible gremlins", "Open the YAML, press ¶, click the pink ones.", () => { switchTo(byName("pasted-from-chat.yaml")); if (!special) toggleSpecial(); }],
   ["replace", "Regex-replace, keeping case", "⇧⌘F in orders, then the suggestion.", () => { switchTo(docs[0]); tryIt(docs[0].try); }],
+  ["follow", "Follow a stream", "In master.m3u8, ⌘-click a variant, or its ↗ in the inspector.", () => { switchTo(byName("master.m3u8")); toast(keyName("⌘") + "-click a variant's URI, like 1080p.m3u8"); }],
+  ["streamfix", "Fix a stream", "Clear the inspector's errors and warnings.", () => { const d = cur.lang === "hls" && cur.hls && cur.hls.errs + cur.hls.warns ? cur : byName("master.m3u8"); switchTo(d); if (d && d.hls && d.hls.probs.length) { const p = d.hls.probs.find(q => q.sev !== "i") || d.hls.probs[0]; reveal(d, p.l); setCaret(p.l, p.c0); d.hit = p.l; scrollToCaret(true); focusIn(); setTimeout(() => { d.hit = -1; schedule(); }, 1300); toast(esc(p.msg), 4200); } }],
   ["million", "Open a million lines", small ? "Well, a quarter million on this device." : "The huge.json tab. Made on the spot.", () => { switchTo(byName("huge.json")); }],
   ["needle", "Find the needle", "One odd item in huge.json. ⌘F it.", () => { const h = byName("huge.json"); switchTo(h); if (!h.pending) tryIt(h.try); else toast("Make it first"); }],
   ["diff", "See what git would show", "The diff tab, then Line by line.", () => { switchTo(diffDoc); }],
@@ -2189,6 +2804,7 @@ const yamlDoc = makeDoc("pasted-from-chat.yaml", YAML, { intro: "Looks fine. It 
 yamlDoc.grem = { pos: new Map(), got: new Set() };
 yamlDoc.lines.forEach((t, l) => { for (let c = 0; c < t.length; c++) if (isOdd(t.charCodeAt(c))) yamlDoc.grem.pos.set(l + ":" + c, t.charCodeAt(c)); });
 docs.push(yamlDoc);
+docs.push(makeDoc("master.m3u8", MASTER, { intro: MASTER_INTRO }));
 const hugePending = { id: ++uid, kind: "text", pending: true, maxLen: 0, name: "huge.json", lines: [""], rows: 1, segS: [0], segR: [0], foldEnd: new Int32Array(1).fill(-1), folded: new Set(), caret: { l: 0, c: 0 }, matches: [], mi: -1, del: new Set(), hunks: 0, lang: "json", readOnly: true, roMsg: "Make the file first: press Make it.", top: 0, left: 0 };
 docs.push(hugePending);
 docs.push(diffDoc);
