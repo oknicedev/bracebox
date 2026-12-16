@@ -87,10 +87,22 @@ final class JSONDocument: NSDocument {
 
     override func read(from url: URL, ofType typeName: String) throws {
         let t0 = CFAbsoluteTimeGetCurrent()
-        let store = try ByteStore.read(url)
+        var store = try ByteStore.read(url)
         let shell = Syntax.detect(url: url, store)
+        store = decoded(store, shell)
         load(store, started: t0, plainText: shell != nil || Self.looksLikePlainText(url: url, store))
         syntax = shell
+    }
+
+    /// How a CSV file was written when that wasn't plain UTF-8; it's saved the same way.
+    private(set) var fileEncoding: FileEncoding?
+
+    /// A CSV file's bytes in UTF-8, keeping in mind how they were written.
+    private func decoded(_ store: ByteStore, _ syntax: Syntax?) -> ByteStore {
+        fileEncoding = nil
+        guard syntax == .csv || syntax == .tsv, let r = FileEncoding.read(UnsafeBufferPointer(start: store.ptr, count: store.count)) else { return store }
+        fileEncoding = r.as
+        return ByteStore(r.text)
     }
 
     // MARK: Remote documents (opened from a URL)
@@ -107,8 +119,9 @@ final class JSONDocument: NSDocument {
     /// Takes fetched bytes as this document's text, with the language picked from the URL and
     /// the content.
     func loadRemote(_ data: Data, url: URL, info: RemoteInfo?) {
-        let store = ByteStore(Array(data))
+        var store = ByteStore(Array(data))
         let syn = Syntax.detect(url: url, store) ?? Syntax.sniff(store)
+        store = decoded(store, syn)
         load(store, started: CFAbsoluteTimeGetCurrent(), plainText: syn != nil || Self.looksLikePlainText(url: url, store))
         syntax = syn
         remoteURL = url
@@ -225,7 +238,7 @@ final class JSONDocument: NSDocument {
                 return Data(m.serialize(root, style: style, trailingNewline: style.trailingNewline))
             }
         }
-        return Data(text.utf8)
+        return fileEncoding?.write(text) ?? Data(text.utf8)
     }
 
     /// Adopts text typed in Text mode. Throws (with the error located) if it isn't valid JSON.
@@ -280,6 +293,22 @@ final class JSONDocument: NSDocument {
             }
             completionHandler(error)
         }
+    }
+
+    // A cell still being edited is part of the document: it goes into the text first.
+    override func save(withDelegate delegate: Any?, didSave: Selector?, contextInfo: UnsafeMutableRawPointer?) {
+        controller?.commitCell()
+        super.save(withDelegate: delegate, didSave: didSave, contextInfo: contextInfo)
+    }
+
+    override func runModalSavePanel(for op: NSDocument.SaveOperationType, delegate: Any?, didSave: Selector?, contextInfo: UnsafeMutableRawPointer?) {
+        controller?.commitCell()
+        super.runModalSavePanel(for: op, delegate: delegate, didSave: didSave, contextInfo: contextInfo)
+    }
+
+    override func canClose(withDelegate delegate: Any, shouldClose: Selector?, contextInfo: UnsafeMutableRawPointer?) {
+        controller?.commitCell()
+        super.canClose(withDelegate: delegate, shouldClose: shouldClose, contextInfo: contextInfo)
     }
 
     override func revert(toContentsOf url: URL, ofType typeName: String) throws {

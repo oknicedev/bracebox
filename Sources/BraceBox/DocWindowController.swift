@@ -8,6 +8,7 @@ extension NSToolbarItem.Identifier {
     static let fileSidebar = Self("fileSidebar")
     static let saveState = Self("saveState")
     static let streamInspector = Self("streamInspector")
+    static let rendered = Self("rendered")
 }
 
 extension Notification.Name {
@@ -38,6 +39,10 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     let checklistScroll = EdgeRevealScrollView()
     /// View › Show as Checklist, once picked. Until then todo lists show as one and markdown doesn't.
     private var checklistChoice: Bool?
+    /// CSV and TSV: the table shown over the text, likewise.
+    let table = TableView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+    /// View › Show as Table, once picked.
+    private var tableChoice: Bool?
     private(set) var textRuler: TextRuler!
     /// Lines changed since the last save (the gutter's bars) and the toolbar pill that sums them up.
     let changes = ChangeTracker()
@@ -65,6 +70,9 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     private var modeControl: NSSegmentedControl?
     private var compareItem: NSToolbarItem?
     private var foldControl: NSSegmentedControl?
+    /// The toolbar's switch between the checklist or table and its text.
+    private(set) var renderedControl: NSSegmentedControl?
+    private var renderedItem: NSToolbarItem?
     private var searchItem: NSSearchToolbarItem?
     private var searchField: NSSearchField? { searchItem?.searchField }
 
@@ -214,8 +222,19 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         checklistScroll.contentView.postsFrameChangedNotifications = true
         NotificationCenter.default.addObserver(self, selector: #selector(checklistResized(_:)), name: NSView.frameDidChangeNotification, object: checklistScroll.contentView)
 
+        table.source = tv
+        table.undo = textUndo
+        table.onStatus = checklist.onStatus
+        table.onPending = { [weak self] on in   // a cell being edited counts as a change, for closing and quitting
+            self?.doc.updateChangeCount(on ? .changeDone : .changeUndone)
+            on ? self?.updateSavePill() : self?.changesUpdated()
+        }
+        table.isHidden = true
+        table.translatesAutoresizingMaskIntoConstraints = false
+
         let main = editorArea
-        for s in [treeScroll, textScroll, checklistScroll] {
+        main.table = table
+        for s in [treeScroll, textScroll, checklistScroll, table] as [NSView] {
             main.addSubview(s)
             NSLayoutConstraint.activate([
                 s.leadingAnchor.constraint(equalTo: main.leadingAnchor), s.trailingAnchor.constraint(equalTo: main.trailingAnchor),
@@ -396,7 +415,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     // MARK: Toolbar
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.fileSidebar, .fold, .compare, .flexibleSpace, .search, .saveState, .streamInspector]
+        [.fileSidebar, .fold, .compare, .rendered, .flexibleSpace, .search, .saveState, .streamInspector]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -414,6 +433,17 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             let item = NSToolbarItem(itemIdentifier: id)
             item.view = c
             item.label = "View"
+            return item
+        case .rendered:
+            let c = NSSegmentedControl(images: [symbol("tablecells", "Table"), symbol("text.alignleft", "Plain text")],
+                                       trackingMode: .selectOne, target: self, action: #selector(renderedSegment(_:)))
+            c.setToolTip("Show as plain text (⇧⌘L)", forSegment: 1)
+            renderedControl = c
+            let item = NSToolbarItem(itemIdentifier: id)
+            item.view = c
+            item.label = "View As"
+            renderedItem = item
+            syncRenderedControl()
             return item
         case .fold:
             let c = NSSegmentedControl(images: [symbol("rectangle.compress.vertical", "Collapse All"), symbol("rectangle.expand.vertical", "Expand All")],
@@ -454,9 +484,9 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             return item
         case .streamInspector:
             let item = NSToolbarItem(itemIdentifier: id)
-            item.image = symbol("sidebar.right", "Stream Inspector")
+            item.image = symbol("sidebar.right", "Preview and Stream Inspector")
             item.label = "Inspector"
-            item.toolTip = "Show or hide the Stream Inspector (⌘I)"
+            item.toolTip = "Show or hide the preview or Stream Inspector (⌘I)"
             item.isBordered = true
             item.target = self
             item.action = #selector(toggleStreamInspector(_:))
@@ -500,6 +530,22 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         }
     }
 
+    @objc private func renderedSegment(_ sender: NSSegmentedControl) {
+        if (sender.selectedSegment == 0) != (rendered != nil) { toggleRendered(nil) }
+    }
+
+    /// The switch is there for documents that have something to switch to, showing which it is.
+    private func syncRenderedControl() {
+        guard let c = renderedControl, let item = renderedItem else { return }
+        let table = canShowTable, can = table || showsChecklist || (canShowChecklist && doc.syntax == .todo)
+        let name = table ? "Table" : "Checklist"
+        c.setImage(symbol(table ? "tablecells" : "checklist", name), forSegment: 0)
+        c.setToolTip("Show as \(table ? "a table" : "a checklist") (⇧⌘L)", forSegment: 0)
+        c.selectedSegment = rendered != nil ? 0 : 1
+        c.isEnabled = can
+        if #available(macOS 15.0, *) { item.isHidden = !can }
+    }
+
     @objc private func foldSegment(_ sender: NSSegmentedControl) {
         sender.selectedSegment == 0 ? collapseAll(nil) : expandAll(nil)
     }
@@ -511,14 +557,17 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     private func showMode() {
         let text = doc.mode == .text
         if text && !textLoaded { loadText() }
-        let list = showsChecklist
+        let list = showsChecklist, cells = showsTable
         treeScroll.isHidden = text
-        textScroll.isHidden = !text || list
+        textScroll.isHidden = !text || list || cells
+        table.isHidden = !cells
+        if cells { table.reload() }
         if list, checklistScroll.isHidden { checklist.reset() } else if list { checklist.reload() }
         checklistScroll.isHidden = !list
         modeControl?.selectedSegment = text ? 1 : 0
         folding.kind = FoldScanner.kind(syntax: doc.syntax, json: !doc.isPlainText)
         foldControl?.isEnabled = folding.regions.count > 0
+        syncRenderedControl()
         compareItem?.isEnabled = !doc.isPlainText
         searchField?.placeholderString = Finder.useRegex ? "Search (regex)" : "Search"
         if text {
@@ -540,7 +589,21 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         }
     }
 
-    // MARK: Checklist
+    // MARK: Checklist and table
+
+    /// What's up instead of the text, if anything.
+    var rendered: RenderedText? { showsChecklist ? checklist : showsTable ? table : nil }
+
+    private var canShowTable: Bool {
+        doc.mode == .text && textLoaded && (doc.syntax == .csv || doc.syntax == .tsv)
+            && (textView.textStorage?.length ?? 0) <= DelimitedText.maxLength
+    }
+
+    /// The table is up instead of the text.
+    var showsTable: Bool { canShowTable && tableChoice != false }
+
+    /// A cell being edited goes into the text (before saving, closing or switching views).
+    func commitCell() { if showsTable { table.commit() } }
 
     /// Whether the text is a todo list, or markdown (which can have one in it), and not too big for it.
     private var canShowChecklist: Bool {
@@ -551,12 +614,17 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     /// The checklist is up instead of the text.
     var showsChecklist: Bool { canShowChecklist && (checklistChoice ?? (doc.syntax == .todo)) }
 
-    /// View › Show as Checklist: the checklist, or the markdown it's made from.
-    @objc func toggleChecklist(_ sender: Any?) {
-        guard canShowChecklist else { NSSound.beep(); return }
-        checklistChoice = !showsChecklist
+    /// View › Show as Checklist, or as Table: that, or the text it's made from.
+    @objc func toggleRendered(_ sender: Any?) {
+        if canShowTable {
+            commitCell()
+            tableChoice = !showsTable
+        } else if canShowChecklist {
+            checklistChoice = !showsChecklist
+        } else { NSSound.beep(); return }
         showMode()
-        if !showsChecklist { textView.scrollRangeToVisible(textView.selectedRange()) }
+        if rendered == nil { textView.scrollRangeToVisible(textView.selectedRange()) }
+        else if showsTable { table.reveal(textView.selectedRange()) }
     }
 
     @objc private func checklistResized(_ note: Notification) {
@@ -567,6 +635,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     private func loadText() {
         let bytes = doc.displayBytes()
         checklistScroll.isHidden = true   // showMode brings it back, starting afresh
+        table.reset()
         folding.unfoldAll()
         textView.string = String(decoding: bytes, as: UTF8.self)
         folding.kind = FoldScanner.kind(syntax: doc.syntax, json: !doc.isPlainText)
@@ -704,9 +773,9 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             let lineEnd = li + 1 < count ? textRuler.lineStart(li + 1) - 1 : len
             let loc = min(start + column - 1, max(start, lineEnd))
             let r = NSRange(location: loc, length: 0)
-            if showsChecklist {
+            if let rendered {
                 textView.setSelectedRange(r)
-                checklist.reveal(r)
+                rendered.reveal(r)
                 focusContent()
                 updateStatus()
                 return true
@@ -793,8 +862,10 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     }
 
     /// View › Plain Text: stop (or start) treating the text as JSON.
+    /// For todo lists and CSV, between the checklist or table and their text.
     @objc func togglePlainText(_ sender: Any?) {
         doc.settleLanguage()
+        if rendered != nil || canShowTable || (canShowChecklist && doc.syntax == .todo) { toggleRendered(sender); return }
         if doc.isPlainText {
             do {
                 try doc.adoptText(textView.string)
@@ -953,7 +1024,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         savedDiff?.refresh()
         // Undone (or retyped) back to exactly what's saved: the document isn't edited any more.
         if changes.isAtBaseline, doc.isDocumentEdited, doc.mode == .text, textLoaded, doc.fileURL != nil,
-           !doc.edited, doc.style == doc.originalStyle {
+           !doc.edited, doc.style == doc.originalStyle, !table.pending {
             doc.updateChangeCount(.changeCleared)
         }
         updateSavePill()
@@ -1022,9 +1093,9 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         guard let line = forward ? changes.next(after: here) : changes.previous(before: here) else { NSSound.beep(); return }
         _ = textRuler.lineCount   // line starts scanned to the end
         let loc = min(textRuler.lineStart(line), (textView.string as NSString).length)
-        if showsChecklist {
+        if let rendered {
             textView.setSelectedRange(NSRange(location: loc, length: 0))
-            checklist.reveal(NSRange(location: loc, length: 0))
+            rendered.reveal(NSRange(location: loc, length: 0))
             focusContent()
             return
         }
@@ -1050,7 +1121,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
 
     func textDidChange(_ notification: Notification) {
         if doc.isNeutral { followLanguage() }
-        if showsChecklist { checklist.reload() }
+        rendered?.reload()
         textChanged = true
         doc.updateChangeCount(.changeDone)
         scheduleValidation()
@@ -1283,7 +1354,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     }
 
     private func focusContent() {
-        if showsChecklist { checklist.focus(); return }
+        if let rendered { rendered.focus(); return }
         window?.makeFirstResponder(doc.mode == .text ? textView : tree)
     }
 
@@ -1359,8 +1430,8 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             let r = textMatches[matchIndex]
             folding.reveal(r)
             textView.setSelectedRange(r)
-            if showsChecklist {
-                checklist.reveal(r)
+            if let rendered {
+                rendered.reveal(r)
             } else {
                 textView.scrollRangeToVisible(r)
                 textView.showFindIndicator(for: r)
@@ -1663,8 +1734,8 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             if m.isValid && !m.rowItem.isEmpty {
                 left = m.path(tree.selected) + "   ·   " + m.kindDescription(m.node(tree.selected))
             }
-        } else if showsChecklist {
-            left = checklist.summary
+        } else if let rendered {
+            left = rendered.summary
         } else if textLoaded {
             let sel = textView.selectedRange()
             let li = textRuler.lineIndex(of: sel.location)
@@ -1691,6 +1762,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             }
         } else if doc.isPlainText {
             right = doc.syntax?.label ?? (doc.isNeutral ? "" : "Plain Text")
+            if let e = doc.fileEncoding { right = e.label + "   ·   " + right }
         } else if doc.mode == .text {
             right = textValid == true ? "Valid JSON   ·   saves \(doc.style.indent == 0 ? "minified" : "with " + doc.style.label)"
                 : textValid == false ? "Not valid JSON" : ""
@@ -1725,10 +1797,11 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         if doc.mode == .text, !q.isEmpty, finder.text == q, finder.re != nil {
             let current = matchIndex >= 0 && matchIndex < textMatches.count ? textMatches[matchIndex] : nil
             tv?.setFindMatches(textMatches, current: current)
-            if showsChecklist { checklist.setFindMatches(textMatches, current: current) }
+            rendered?.setFindMatches(textMatches, current: current)
         } else {
             tv?.setFindMatches([], current: nil)
             checklist.setFindMatches([], current: nil)
+            table.setFindMatches([], current: nil)
         }
         guard barOpen else { return }
         if q.isEmpty {
@@ -1826,6 +1899,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         gutter.needsDisplay = true
         tree.needsDisplay = true
         checklist.applyTheme()
+        table.applyTheme()
         stream.inspector.applyTheme()
         updateHighlighting(now: true)
     }
@@ -1937,20 +2011,33 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
 
     // MARK: Stream Inspector
 
-    @objc func toggleStreamInspector(_ sender: Any?) { setInspector(shown: !stream.inspectorShown) }
+    @objc func toggleStreamInspector(_ sender: Any?) {
+        setInspector(shown: !stream.inspectorShown)
+        if stream.previewKind != nil { Settings.preview = stream.inspectorShown }
+    }
 
     /// Adds the inspector to the right of the editor, or takes it away (as the sidebar).
     func setInspector(shown: Bool) {
         let ins = stream.inspector
         guard shown != (ins.superview === split) else { stream.inspectorShown = shown; return }
         stream.inspectorShown = shown
+        // Adding or removing a pane resizes them all: the sidebar's width is the user's.
+        let side = sidebar.superview === split ? sidebar.frame.width : nil
+        defer {
+            if let side, abs(sidebar.frame.width - side) > 0.5 { split.setPosition(side, ofDividerAt: 0) }
+            pinLeftEdges()
+        }
         if shown {
-            let width = min(stream.inspectorWidth, max(300, split.bounds.width - 420 - (sidebar.superview === split ? sidebar.frame.width : 0)))
+            // A preview gets half of the room there is.
+            let room = split.bounds.width - (sidebar.superview === split ? sidebar.frame.width : 0)
+            let want = stream.previewKind == nil ? stream.inspectorWidth : max(stream.inspectorWidth, min(760, room / 2))
+            let width = min(want, max(300, room - 420))
             ins.frame = NSRect(x: split.bounds.width - width, y: 0, width: width, height: split.bounds.height)
             split.addArrangedSubview(ins)
             let n = split.arrangedSubviews.count
             split.setHoldingPriority(.defaultLow + 5, forSubviewAt: n - 1)
             split.adjustSubviews()
+            if let side { split.setPosition(side, ofDividerAt: 0) }
             split.setPosition(split.bounds.width - width - split.dividerThickness, ofDividerAt: n - 2)
             stream.showReport()
         } else {
@@ -1959,7 +2046,6 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             ins.removeFromSuperview()
             split.adjustSubviews()
         }
-        pinLeftEdges()
     }
 
     /// ⌘T and the tab bar's + button: a new untitled document in a tab of this window.
@@ -2005,11 +2091,12 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         case #selector(goToLine(_:)):
             return doc.mode == .text ? textLoaded : doc.model.isValid
         case #selector(togglePlainText(_:)):
-            item.state = doc.isPlainText ? .on : .off
+            item.state = doc.isPlainText && rendered == nil ? .on : .off
             return true
-        case #selector(toggleChecklist(_:)):
-            item.state = showsChecklist ? .on : .off
-            return canShowChecklist
+        case #selector(toggleRendered(_:)):
+            item.title = canShowTable ? "Show as Table" : "Show as Checklist"
+            item.state = rendered != nil ? .on : .off
+            return canShowTable || canShowChecklist
         case #selector(compareWith(_:)):
             return !doc.isPlainText
         case #selector(collapseAll(_:)), #selector(foldHere(_:)):
@@ -2044,7 +2131,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         case #selector(showError(_:)):
             return currentError != nil
         case #selector(toggleStreamInspector(_:)):
-            item.title = stream.inspectorShown ? "Hide Stream Inspector" : "Show Stream Inspector"
+            item.title = (stream.inspectorShown ? "Hide " : "Show ") + (stream.previewKind != nil ? "Preview" : "Stream Inspector")
             return true
         default:
             return validateStreamTool(item) ?? stream.validate(item)
@@ -2158,6 +2245,7 @@ final class TintView: NSView {
 /// height plus any bars shown below it (replace, error), kept in step on every layout.
 final class EditorArea: NSView {
     weak var topBars: NSView?
+    weak var table: TableView?
     var scrollViews: [NSScrollView] = [] {
         didSet { scrollViews.forEach { $0.automaticallyAdjustsContentInsets = false } }
     }
@@ -2182,6 +2270,7 @@ final class EditorArea: NSView {
             b.layoutSubtreeIfNeeded()
             top += b.fittingSize.height
         }
+        table?.topInset = top - Self.margin
         for s in scrollViews where abs(s.contentInsets.top - top) > 0.5 {
             let clip = s.contentView
             let atTop = clip.bounds.minY <= -s.contentInsets.top + 0.5

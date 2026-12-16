@@ -4,7 +4,7 @@ import AppKit
 /// shows the markdown in the document's text view and keeps nothing of its own. Every click and
 /// keystroke goes into that text (hidden behind this view), so undo, the unsaved-changes marks,
 /// search and Save all work on the markdown as in any other document.
-final class ChecklistView: NSView, NSTextViewDelegate, NSMenuItemValidation {
+final class ChecklistView: NSView, RenderedText, NSTextViewDelegate, NSMenuItemValidation {
     /// The document's text, and its undo.
     weak var source: NSTextView?
     weak var undo: UndoManager?

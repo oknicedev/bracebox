@@ -246,6 +246,11 @@ final class StreamInspector: NSView {
     var cursorLine: Int? { didSet { if cursorLine != oldValue { (toolCards + cards).forEach { $0.needsDisplay = true } } } }
     private(set) var report: StreamReport?
 
+    /// The preview of an SVG or markdown document, in place of the cards. Made when first needed.
+    private(set) var preview: PreviewPane?
+    private var previewing = false
+    var showsPreview: Bool { preview?.isHidden == false && superview != nil }
+
     var onJump: ((Int) -> Void)?
     var onOpen: ((String) -> Void)?
     var onPlay: ((String) -> Void)?
@@ -298,12 +303,13 @@ final class StreamInspector: NSView {
         appearance = t.appearance.flatMap(NSAppearance.init(named:))
         (toolCards + cards).forEach { $0.needsDisplay = true }
         stageCard.refresh()
+        preview?.applyTheme()
     }
 
     private func buildEmpty() {
         let title = NSTextField(labelWithString: "Stream Inspector")
         title.font = IC.font(15, .bold)
-        let body = NSTextField(wrappingLabelWithString: "Open an HLS playlist, a DASH manifest, a VAST or VMAP response, or subtitles (WebVTT, SRT, SBV, ASS, TTML) to see it explained, checked and previewed here.\n\nStream › Open URL… (⇧⌘O) fetches one from the web; Stream › New from Template starts one.")
+        let body = NSTextField(wrappingLabelWithString: "Open an HLS playlist, a DASH manifest, a VAST or VMAP response, or subtitles (WebVTT, SRT, SBV, ASS, TTML) to see it explained, checked and previewed here.\n\nStream › Open URL… (⇧⌘O) fetches one from the web; Stream › New from Template starts one.\n\nSVG images and markdown documents are previewed here as you type.")
         body.font = IC.font(12)
         body.textColor = .secondaryLabelColor
         empty.orientation = .vertical
@@ -312,6 +318,32 @@ final class StreamInspector: NSView {
         empty.addArrangedSubview(title)
         empty.addArrangedSubview(body)
         empty.edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
+    }
+
+    func showPreview(_ kind: PreviewPane.Kind, text: String, base: URL?) -> PreviewPane {
+        let p = preview ?? PreviewPane(frame: bounds)
+        if preview == nil {
+            p.autoresizingMask = [.width, .height]
+            addSubview(p)
+            preview = p
+        }
+        p.frame = bounds
+        previewing = true
+        syncPreview()
+        p.show(kind, text: text, base: base)
+        return p
+    }
+
+    func hidePreview() {
+        guard previewing else { return }
+        previewing = false
+        syncPreview()
+    }
+
+    /// A tool's result is shown over the preview until it's dismissed.
+    private func syncPreview() {
+        preview?.isHidden = !previewing || !toolCards.isEmpty
+        scroll.isHidden = preview?.isHidden == false
     }
 
     /// Shows a report (nil: the empty state). `extra` cards (the HTTP response) go after the problems.
@@ -398,6 +430,7 @@ final class StreamInspector: NSView {
         toolCards.append(ProblemsCard(problems: r.problems))
         toolCards += r.cards.compactMap(makeCard)
         empty.removeFromSuperview()
+        syncPreview()
         for c in toolCards {
             c.inspector = self
             content.addSubview(c)
@@ -411,6 +444,7 @@ final class StreamInspector: NSView {
         toolCards.forEach { $0.removeFromSuperview() }
         toolCards = []
         toolKind = nil
+        if again { syncPreview() }
         if report == nil && again { content.addSubview(empty) }
         if again { relayout() }
     }

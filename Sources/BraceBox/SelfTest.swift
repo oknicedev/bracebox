@@ -265,7 +265,7 @@ enum SelfTest {
         Settings.showSidebar = true
         wc2.window?.layoutIfNeeded()
         check(!strayDivider && editorFull && abs(wc2.sidebar.frame.width - widthBefore) < 1,
-              "hiding the sidebar leaves no divider line; showing restores its width")
+              "hiding the sidebar leaves no divider line; showing restores its width (\(strayDivider) \(editorFull) \(widthBefore) → \(wc2.sidebar.frame.width) of \(wc2.split.bounds.width))")
 
         // Rename from the sidebar, in a scratch folder.
         let fm = FileManager.default
@@ -800,6 +800,290 @@ enum SelfTest {
             check(!doc.isNeutral, "an opened file has its language from the start")
         }
 
+        // CSV: read leniently, shown as a table, and only the edited cells change.
+        do {
+            func grid(_ s: String) -> [[String]] { let t = DelimitedText(s as NSString); return (0..<t.rows).map { t.fields($0).map(\.value) } }
+            check(grid("a,b\r\n1,\"x, \"\"y\"\"\"\r\n,\r\n") == [["a", "b"], ["1", "x, \"y\""], ["", ""]], "csv: quotes, CRLF and empty fields")
+            check(grid("a,b\n\"1\n2\",3") == [["a", "b"], ["1\n2", "3"]] && DelimitedText("a\n\"1\n2\"\nz" as NSString).lines == [1, 2, 4], "csv: line breaks in quotes, with the right line numbers")
+            check(grid("name;x;y\na;1,5;2,5\nb;3,5;4,5\n") == [["name", "x", "y"], ["a", "1,5", "2,5"], ["b", "3,5", "4,5"]], "csv: semicolons, with decimal commas")
+            check(grid("a\tb, c\n1\t2\n")[0] == ["a", "b, c"] && grid("sep=|\na|b\n") == [["a", "b"]] && grid("a\rb\r") == [["a"], ["b"]] && grid("") == [], "csv: tabs, sep= lines, old Mac line breaks, nothing")
+            let broken = DelimitedText("a,b\nc,\"d\ne,f\n" as NSString)
+            check(broken.rows == 3 && broken.unclosed == 1 && broken.fields(2).map(\.value) == ["e", "f"] && broken.set([2: [0: "x"]]) == nil, "csv: a quote that's never closed doesn't swallow the rest")
+            let yes = ["1", "-3.5", "1,234.50", "1 234,5", "$9.99", "12 %", "1e-5", "(5)", "0.5", ".5", "0", "€ 12"], no = ["", "-", "1.2.3", "2024-01-02", "007", "070 123 45 67", "12:30", "1a", "e5", "1,2,3", "$"]
+            check(yes.filter { !DelimitedText.isNumber($0) }.isEmpty && no.filter(DelimitedText.isNumber).isEmpty, "csv: what's a number (\(yes.filter { !DelimitedText.isNumber($0) }) \(no.filter(DelimitedText.isNumber)))")
+            check(DelimitedText.sum(["0.1", "0.2", ""], decimalComma: false) == Decimal(string: "0.3") && DelimitedText.sum(["1,5", "1"], decimalComma: true) == Decimal(string: "2.5")
+                  && DelimitedText.sum(["1,500", "1"], decimalComma: false) == nil && DelimitedText.sum(["1.500", "1,5"], decimalComma: true) == nil && DelimitedText.sum(["1", "x"], decimalComma: false) == nil, "csv: sums only what can be read one way")
+            check(DelimitedText("id,name\n1,a" as NSString).looksHeaded && DelimitedText("land,2020,2021\nx,1,2" as NSString).looksHeaded && !DelimitedText("1,a\n2,b" as NSString).looksHeaded, "csv: tells a header from data")
+
+            // Any text, any edit: the cell gets the value, every other cell keeps its own.
+            var seed: UInt64 = 42
+            func random(_ n: Int) -> Int { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Int((seed >> 33) % UInt64(n)) }
+            let bits = ["a", "b", ",", ",", "\"", "\"\"", "\n", "\r\n", " ", "å", "👍", "1", "\",", ",\""], values = ["", "x", "a,b", "q\"q", "l1\nl2", "👎", " "]
+            var wrong: [String] = [], tried = 0
+            for _ in 0..<4000 {
+                let s = (0..<(1 + random(24))).map { _ in bits[random(bits.count)] }.joined()
+                let t = DelimitedText(s as NSString, delimiter: 0x2C)
+                guard t.rows > 0 else { continue }
+                let r = random(t.rows + 1), c = random(t.columns + 1), v = values[random(values.count)]
+                guard let e = t.set([r: [c: v]]) else { if t.unclosed == nil { wrong.append("refused \(s.debugDescription)") }; continue }
+                tried += 1
+                let after = DelimitedText((s as NSString).replacingCharacters(in: e.range, with: e.text) as NSString, delimiter: 0x2C)
+                var want = (0..<t.rows).map { t.fields($0).map(\.value) }
+                if r == want.count { want.append([String](repeating: "", count: max(t.columns, c + 1))) }
+                while want[r].count <= c { want[r].append("") }
+                want[r][c] = v
+                let got = (0..<after.rows).map { after.fields($0).map(\.value) }
+                if got != want { wrong.append("\(s.debugDescription) [\(r),\(c)]=\(v.debugDescription) → \(got)") }
+            }
+            check(wrong.isEmpty && tried > 2000, "csv: \(tried) random edits change their cell and nothing else \(wrong.prefix(3))")
+
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bracebox-csv-\(getpid())")
+            try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+            func opened(_ bytes: Data, _ name: String = "a.csv") -> (JSONDocument, DocWindowController) {
+                let u = dir.appendingPathComponent(name)
+                try! bytes.write(to: u)
+                let d = JSONDocument()
+                try! d.read(from: u, ofType: "public.comma-separated-values-text")
+                d.fileURL = u
+                d.makeWindowControllers()
+                d.controller!.window!.contentView!.layoutSubtreeIfNeeded()
+                return (d, d.controller!)
+            }
+            func data(_ d: JSONDocument) -> Data { try! d.data(ofType: "public.comma-separated-values-text") }
+            func saved(_ d: JSONDocument) -> String { String(decoding: data(d), as: UTF8.self) }
+            func wait(_ s: Double = 0.05) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
+            func mouse(_ wc: DocWindowController, _ row: Int, _ column: Int, clicks: Int = 1, _ flags: NSEvent.ModifierFlags = []) {
+                let e = NSEvent.mouseEvent(with: .leftMouseDown, location: wc.table.center(row, column), modifierFlags: flags, timestamp: 0,
+                                           windowNumber: wc.window!.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1)!
+                wc.table.part(row).mouseDown(with: e)
+            }
+            func key(_ wc: DocWindowController, _ code: UInt16, _ c: String = "", _ flags: NSEvent.ModifierFlags = []) {
+                wc.table.keyDown(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: wc.window!.windowNumber,
+                                                        context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code)!)
+            }
+            func type(_ wc: DocWindowController, _ s: String) { wc.table.editorView.insertText(s, replacementRange: NSRange(location: NSNotFound, length: 0)) }
+
+            let text = "id,name,amount\r\n1,\"Ann\",10.5\r\n2, Bo ,20\r\n3,\"C, D\"\r\n"
+            let (d, wc) = opened(Data(text.utf8))
+            let t = wc.table
+            check(d.syntax == .csv && wc.showsTable && !t.isHidden && wc.textScroll.isHidden && t.headed, "csv: a .csv file opens as a table")
+            check(saved(d) == text && !d.isDocumentEdited && t.summary == "3 rows, 3 columns", "csv: …untouched by that (\(t.summary))")
+            check(t.numeric == [true, false, true] && t.scroll.frame.minY >= wc.editorArea.safeAreaInsets.top, "csv: number columns found, table below the toolbar")
+            mouse(wc, 1, 1)
+            check(t.summary == "Line 2   ·   name" && wc.window?.firstResponder === t, "csv: a click selects a cell (\(t.summary))")
+            check((wc.textView.string as NSString).substring(with: wc.textView.selectedRange()) == "\"Ann\"", "csv: …and puts the text's cursor there")
+            mouse(wc, 1, 1, clicks: 2)
+            check(t.editing == .init(row: 1, column: 1) && t.editorView.string == "Ann" && wc.window?.firstResponder === t.editorView, "csv: a double-click edits it, without the quotes")
+            type(wc, "a \"B\"")
+            check(d.isDocumentEdited && saved(d) == text, "csv: an edit under way counts as a change")
+            t.editorView.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+            check(!d.isDocumentEdited && t.editing == nil && saved(d) == text, "csv: Esc drops it")
+            mouse(wc, 1, 1, clicks: 2)
+            type(wc, "a \"B\"")
+            t.editorView.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+            check(saved(d) == text.replacingOccurrences(of: "\"Ann\"", with: "\"Anna \"\"B\"\"\"") && t.selection?.head == .init(row: 2, column: 1), "csv: Return writes it and moves down (\(saved(d).debugDescription))")
+            t.undo(nil)
+            mouse(wc, 1, 1, clicks: 2)
+            type(wc, "x")
+            wait(0.3)
+            check(d.isDocumentEdited, "csv: the undone text being clean doesn't hide an edit under way")
+            t.editorView.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+            check(saved(d) == text && !d.isDocumentEdited && t.selection?.head == .init(row: 1, column: 1), "csv: undo takes it back, in one step")
+            key(wc, 7, "x")
+            t.editorView.doCommand(by: #selector(NSResponder.insertTab(_:)))
+            check(saved(d).contains("1,\"x\",10.5") && t.selection?.head == .init(row: 1, column: 2), "csv: typing replaces the cell, Tab goes on")
+            t.undo(nil)
+            mouse(wc, 3, 2)
+            key(wc, 18, "7")
+            d.controller?.commitCell()
+            check(saved(d).hasSuffix("3,\"C, D\",7\r\n"), "csv: a missing field is added")
+            t.undo(nil)
+            mouse(wc, 1, 2); mouse(wc, 2, 2, .shift)
+            check(t.summary == "2 × 1 cells selected   ·   Sum \(Decimal(string: "30.5")!.formatted())", "csv: a range shows its sum (\(t.summary))")
+            let pb = NSPasteboard.general, savedPB = pb.string(forType: .string)
+            mouse(wc, 2, 1); mouse(wc, 3, 2, .shift)
+            t.copy(nil)
+            check(pb.string(forType: .string) == " Bo \t20\nC, D\t", "csv: copies cells as tab-separated text")
+            key(wc, 51)
+            check(saved(d) == "id,name,amount\r\n1,\"Ann\",10.5\r\n2,,\r\n3,\"\"\r\n", "csv: ⌫ clears them (\(saved(d).debugDescription))")
+            t.undo(nil)
+            pb.clearContents(); pb.setString("p\tq\nr,s\tt\n", forType: .string)
+            mouse(wc, 3, 1)
+            t.paste(nil)
+            check(saved(d).hasSuffix("3,\"p\",q\r\n,\"r,s\",t\r\n") && t.selection?.rows == 3...4, "csv: pasted cells spread out, adding a row (\(saved(d).debugDescription))")
+            t.undo(nil)
+            if let savedPB { pb.clearContents(); pb.setString(savedPB, forType: .string) }
+            mouse(wc, 2, 0)
+            t.insertRowBelow(nil)
+            check(saved(d).contains("20\r\n,,\r\n3,") && t.selection?.head.row == 3, "csv: adds a row")
+            t.deleteRows(nil)
+            check(saved(d) == text, "csv: deletes a row")
+            while d.isDocumentEdited, wc.textView.undoManager?.canUndo == true { t.undo(nil) }
+            mouse(wc, 0, 1, clicks: 2)
+            type(wc, "s")
+            d.controller?.commitCell()
+            check(saved(d).hasPrefix("id,names,amount"), "csv: a column can be renamed in the header")
+            t.undo(nil)
+            wc.searchFor("bo")
+            wait(0.2)
+            wc.findNext(nil)
+            check(t.selection?.head == .init(row: 2, column: 1), "csv: search goes to the cell")
+            wc.searchFor("")
+            _ = wc.goTo(line: 4)
+            check(t.selection?.head.row == 3, "csv: so does Go to Line")
+            wc.toggleRendered(nil)
+            check(!wc.showsTable && t.isHidden && !wc.textScroll.isHidden, "csv: View › Show as Table off shows the text")
+            wc.toggleRendered(nil)
+            check(wc.showsTable && t.selection?.head.row == 3, "csv: …and back, at the same place")
+            d.updateChangeCount(.changeCleared)
+            d.close()
+
+            // Spreadsheets' own encodings survive an edit.
+            for (name, bytes, label) in [("Windows-1252", "namn;ort\r\nÅsa;Malmö\r\n".data(using: .windowsCP1252)!, "Windows-1252"),
+                                         ("a byte-order mark", Data([0xEF, 0xBB, 0xBF]) + Data("namn;ort\r\nÅsa;Malmö\r\n".utf8), "UTF-8 with BOM"),
+                                         ("UTF-16", Data([0xFF, 0xFE]) + "namn;ort\r\nÅsa;Malmö\r\n".data(using: .utf16LittleEndian)!, "UTF-16")] {
+                let (ed, ewc) = opened(bytes)
+                let before = data(ed), shown = ewc.table.data.fields(1).map(\.value)
+                ewc.table.edit(.init(row: 1, column: 1), with: "Växjö")
+                ewc.commitCell()
+                let e = ed.fileEncoding!
+                let after = String(data: data(ed).dropFirst(e.mark.count), encoding: e.encoding)
+                check(before == bytes && shown == ["Åsa", "Malmö"] && e.label == label && after == "namn;ort\r\nÅsa;Växjö\r\n" && data(ed).starts(with: e.mark), "csv: \(name) is read, and written back the same way")
+                ed.updateChangeCount(.changeCleared)
+                ed.close()
+            }
+            let (td, twc) = opened(Data("a\tb\n1\t2\n".utf8), "a.tsv")
+            check(td.syntax == .tsv && twc.showsTable && twc.table.data.columns == 2, "csv: .tsv too")
+            td.close()
+            let (zd, zwc) = opened(Data(), "empty.csv")
+            check(zwc.showsTable && zwc.table.summary == "0 rows, 0 columns", "csv: an empty file is an empty table (\(zwc.table.summary))")
+            zd.close()
+
+            // Size.
+            var big = "id,name,email,amount,date\n"
+            for i in 0..<400_000 { big += "\(i),Person \(i),\"p\(i)@example.com\",\(i % 977).25,2026-01-02\n" }
+            let t0 = CFAbsoluteTimeGetCurrent()
+            let (bd, bwc) = opened(Data(big.utf8), "big.csv")
+            let t1 = CFAbsoluteTimeGetCurrent()
+            bwc.table.edit(.init(row: 200_000, column: 1), with: "X")
+            bwc.commitCell()
+            let t2 = CFAbsoluteTimeGetCurrent()
+            check(bwc.table.data.rows == 400_001 && bwc.table.data.fields(200_000)[1].value == "X" && t2 - t1 < 1.5,
+                  String(format: "csv: 400,000 rows (%.0f MB) open in %.2f s, an edit takes %.0f ms", Double(big.utf8.count) / 1e6, t1 - t0, (t2 - t1) * 1000))
+            bd.updateChangeCount(.changeCleared)
+            bd.close()
+        }
+
+        // Previews: SVG and markdown beside the text, following it. And the switch to plain text.
+        do {
+            func html(_ s: String, _ remote: Bool = false) -> MarkdownHTML { MarkdownHTML(s, base: URL(fileURLWithPath: "/tmp/docs/a.md"), loadRemote: remote) }
+            let lists = html("- [x] a\n- [ ] b\n  1. c\n").html
+            check(lists.contains("checked> a") && lists.contains("disabled> b") && lists.contains("<li value=\"1\" data-l=\"3\">"), "preview: checkboxes and nested lists, with their lines (\(lists.debugDescription))")
+            let cells = html("| a | b | c |\n|:-|-:|-|\n| 1 |  | 3 |\n| 4 |\n").html
+            check(cells.components(separatedBy: "<td").count == 7 && cells.contains("<th class=\"r\">b"), "preview: empty table cells keep their place (\(cells.debugDescription))")
+            let front = html("---\ntitle: x\n---\n# Hi\n\n# Hi\n").html
+            check(front.contains("class=\"front\"") && front.contains("<h1 data-l=\"4\">") && front.contains("id=\"hi-1\""), "preview: front matter, and headings to link to (\(front.debugDescription))")
+            let risky = html("<script>x</script>\n\na <iframe src=x></iframe> [l](javascript:x) `<b>`\n").html
+            check(!risky.contains("<script") && !risky.contains("<iframe") && !risky.contains("href=\"javascript") && risky.contains("&lt;b&gt;"), "preview: nothing that runs gets through (\(risky.debugDescription))")
+            let pics = "![a](https://x.test/a.png) ![b](b.png)\n\n<img alt=\"c\" src=\"https://x.test/c.png\">\n"
+            check(html(pics).remoteImages == 2 && !html(pics).html.contains("x.test/c") && !html(pics).html.contains("<img src=\"https") && html(pics).html.contains("bbfile://disk/tmp/docs/b.png")
+                  && html(pics, true).html.components(separatedBy: "=\"https://x.test").count == 3, "preview: images on the web wait until asked for (\(html(pics).html.debugDescription))")
+            let good = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 20 10\" width=\"1in\">\n<g>\n<rect width=\"20\" height=\"10\" fill=\"red\"/>\n</g>\n</svg>\n"
+            check(SVGSource(good).size == NSSize(width: 96, height: 48) && SVGSource(good).problem == nil, "preview: an SVG's size from its width and viewBox")
+            check(SVGSource(good.replacingOccurrences(of: "</g>", with: "</h>")).problem?.line == 4 && SVGSource("<html/>").problem != nil && SVGSource("").problem != nil, "preview: says which line of an SVG is wrong (\(SVGSource(good.replacingOccurrences(of: "</g>", with: "</h>")).problem?.text ?? "-"))")
+
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bracebox-preview-\(getpid())")
+            try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let savedChoice = UserDefaults.standard.object(forKey: "Preview")
+            defer { try? FileManager.default.removeItem(at: dir); UserDefaults.standard.set(savedChoice, forKey: "Preview") }
+            UserDefaults.standard.removeObject(forKey: "Preview")
+            func opened(_ text: String, _ name: String) -> (JSONDocument, DocWindowController) {
+                let u = dir.appendingPathComponent(name)
+                try! Data(text.utf8).write(to: u)
+                let d = JSONDocument()
+                try! d.read(from: u, ofType: "public.plain-text")
+                d.fileURL = u
+                d.makeWindowControllers()
+                d.controller!.window!.contentView!.layoutSubtreeIfNeeded()
+                return (d, d.controller!)
+            }
+            func until(_ ok: () -> Bool) -> Bool {
+                let end = Date().addingTimeInterval(10)
+                while !ok(), Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.03)) }
+                return ok()
+            }
+            func page(_ wc: DocWindowController, _ js: String) -> String {
+                var out: String?
+                wc.stream.inspector.preview?.web.callAsyncJavaScript("return String(\(js))", arguments: [:], in: nil, in: .defaultClient) { r in
+                    if case .success(let v) = r { out = v as? String ?? "" } else { out = "error" }
+                }
+                _ = until { out != nil }
+                return out ?? "timeout"
+            }
+            func type(_ wc: DocWindowController, _ s: String, at: Int) { wc.textView.insertText(s, replacementRange: NSRange(location: at, length: 0)) }
+
+            let (sd, swc) = opened(good, "a.svg")
+            check(swc.stream.inspectorShown && swc.stream.inspector.showsPreview, "preview: an SVG opens with its preview")
+            check(until { Int(page(swc, "document.getElementById('it').naturalWidth")) ?? 0 > 0 }, "preview: …which draws it (\(page(swc, "document.getElementById('it').naturalWidth")))")
+            let before = page(swc, "document.getElementById('it').src.length")
+            type(swc, "<circle r=\"3\"/>", at: (good as NSString).range(of: "</g>").location)
+            check(until { !["error", "timeout", before].contains(page(swc, "document.getElementById('it').src.length")) }, "preview: …and follows typing")
+            let last = page(swc, "document.getElementById('it').src.length")
+            type(swc, "<", at: (good as NSString).range(of: "</g>").location)
+            check(until { swc.stream.inspector.preview!.infoText.hasPrefix("Line 4") } && page(swc, "document.getElementById('it').src.length") == last, "preview: half a tag keeps the last good picture, and says where (\(swc.stream.inspector.preview!.infoText))")
+            sd.updateChangeCount(.changeCleared); sd.close()
+
+            let long = "# Top\n\n" + (1...300).map { "Paragraph \($0)\n" }.joined(separator: "\n") + "\n![p](a.svg)\n"
+            let (md, mwc) = opened(long, "a.md")
+            check(until { page(mwc, "document.querySelectorAll('p').length") == "301" }, "preview: markdown opens with its preview")
+            check(until { page(mwc, "document.querySelector('img').naturalWidth") == "96" }, "preview: …with the images beside it")
+            _ = page(mwc, "document.querySelectorAll('p')[200].id = 'mark'")
+            type(mwc, "New line\n\n", at: 7)
+            check(until { page(mwc, "document.querySelectorAll('p').length") == "302" } && page(mwc, "document.querySelectorAll('p')[201].id + document.querySelectorAll('p')[201].dataset.l") == "mark405", "preview: an edit replaces only its block, and the rest keep their lines (\(page(mwc, "document.querySelectorAll('p')[201].id + document.querySelectorAll('p')[201].dataset.l")))")
+            let at = (mwc.textView.string as NSString).range(of: "Paragraph 150\n")
+            mwc.textView.layoutManager!.ensureLayout(for: mwc.textView.textContainer!)
+            let y = mwc.textView.layoutManager!.boundingRect(forGlyphRange: at, in: mwc.textView.textContainer!).minY + mwc.textView.textContainerOrigin.y
+            mwc.textScroll.contentView.scroll(to: NSPoint(x: 0, y: y - mwc.textScroll.contentInsets.top))
+            let seen = "[...document.querySelectorAll('p')].find(e => e.getBoundingClientRect().bottom > 16).textContent"
+            check(until { page(mwc, seen).hasSuffix(" 150") }, "preview: scrolls along with the text (\(page(mwc, seen)))")
+            mwc.toggleStreamInspector(nil)
+            check(!mwc.stream.inspectorShown && !Settings.preview, "preview: ⌘I hides it")
+            md.updateChangeCount(.changeCleared); md.close()
+            let (nd, nwc) = opened("# Hi\n", "b.md")
+            check(!nwc.stream.inspectorShown, "preview: …and it stays hidden for the next one")
+            nd.close()
+
+            Settings.preview = true
+            var widths: [CGFloat] = []
+            for i in 0..<4 {
+                let (d, wc) = opened("# Hi\n", "w\(i).md")
+                RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+                widths.append(wc.sidebar.frame.width)
+                wc.setInspector(shown: false)
+                widths.append(wc.sidebar.frame.width)
+                wc.setInspector(shown: true)
+                widths.append(wc.sidebar.frame.width)
+                d.close()
+            }
+            check(widths.allSatisfy { abs($0 - widths[0]) < 1 }, "preview: leaves the sidebar's width alone (\(widths))")
+
+            for (name, text) in [("a.csv", "a,b\n1,2\n"), ("a.todo", "- [ ] one\n")] {
+                let (d, wc) = opened(text, name)
+                let c = wc.renderedControl
+                check(c?.isEnabled == true && c?.selectedSegment == 0 && wc.rendered != nil, "switch: \(name) has one in the toolbar, on its rendered side")
+                c?.selectedSegment = 1
+                c?.sendAction(c?.action, to: c?.target)
+                check(wc.rendered == nil && !wc.textScroll.isHidden && wc.textView.string == text && !d.isDocumentEdited, "switch: …that shows the plain text")
+                wc.togglePlainText(nil)
+                check(wc.rendered != nil && c?.selectedSegment == 0, "switch: …and ⌘3 goes back, keeping it in step")
+                d.close()
+            }
+            let (jd, jwc) = opened("{\"a\": 1}", "a.json")
+            check(jwc.renderedControl?.isEnabled != true, "switch: not for JSON")
+            jd.close()
+        }
+
         // Todo lists: lenient about how they're written, shown as a checklist, saved as markdown.
         do {
             func item(_ s: String) -> (Bool, String)? {
@@ -916,9 +1200,9 @@ enum SelfTest {
             wc.goTo(line: 3)
             check(wc.checklist.selected == 2 && wc.checklist.editing == nil, "todo: Go to Line too")
             // The markdown itself, on request.
-            wc.toggleChecklist(nil)
+            wc.toggleRendered(nil)
             check(!wc.showsChecklist && !wc.textScroll.isHidden && wc.checklistScroll.isHidden && wc.window?.firstResponder === wc.textView, "todo: Show as Checklist switches to the markdown")
-            wc.toggleChecklist(nil)
+            wc.toggleRendered(nil)
             check(wc.showsChecklist && wc.textScroll.isHidden, "todo: …and back")
             d.updateChangeCount(.changeCleared)
             d.close()
@@ -962,7 +1246,7 @@ enum SelfTest {
 
             let (md, mwc) = opened("- [ ] a\n", "b.md")
             check(!mwc.showsChecklist && !mwc.textScroll.isHidden, "todo: a .md file opens as text")
-            mwc.toggleChecklist(nil)
+            mwc.toggleRendered(nil)
             check(mwc.showsChecklist, "todo: …and shows as a checklist on request")
             md.close()
             let (ed, ewc) = opened("", "empty.todo")
@@ -1474,6 +1758,20 @@ enum SelfTest {
             check((try? String(contentsOf: todo, encoding: .utf8)) == "-[x] a\n", "todo: ⌘S writes the markdown to the file")
             td?.close()
             try? FileManager.default.removeItem(at: todo)
+            let csv = FileManager.default.temporaryDirectory.appendingPathComponent("bracebox-\(getpid()).csv")
+            try! Data("a,b\n1,2\n".utf8).write(to: csv)
+            let cd = open(csv) as? JSONDocument
+            check(cd?.controller?.showsTable == true, "csv: opened as a table (\(cd?.fileType ?? "-"))")
+            cd?.controller?.table.edit(.init(row: 1, column: 1))
+            check(cd?.isDocumentEdited == false, "csv: not a change until it's typed")
+            cd?.controller?.table.editorView.insertText("3,45", replacementRange: NSRange(location: 0, length: 1))
+            check(cd?.isDocumentEdited == true && cd?.controller?.table.editing != nil, "csv: a cell half typed counts as a change")
+            cd?.save(nil)
+            let csvUntil = Date().addingTimeInterval(5)
+            while cd?.isDocumentEdited == true && Date() < csvUntil { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+            check((try? String(contentsOf: csv, encoding: .utf8)) == "a,b\n1,\"3,45\"\n" && cd?.isDocumentEdited == false, "csv: ⌘S with a cell half typed saves it too")
+            cd?.close()
+            try? FileManager.default.removeItem(at: csv)
             dc.documents.forEach { $0.close() }
             let typed = newDoc()
             typed.controller?.textView.insertText("notes", replacementRange: NSRange(location: 0, length: 0))
