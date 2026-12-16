@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BraceBox: a fast, native Mac text editor for big files and JSON</title>
-<meta name="description" content="BraceBox is a free, native Mac text editor that opens a 140 MB file in about two seconds. It folds anything, validates and pretty-prints JSON as you type, diffs it by structure and shows the invisible characters that break things. It also checks and explains HLS, DASH, SCTE-35, VAST and subtitles as you edit them.">
+<meta name="description" content="BraceBox is a free, native Mac text editor that opens a 140 MB file in about two seconds. It folds anything, validates and pretty-prints JSON as you type, diffs it by structure and shows the invisible characters that break things. It also checks and explains HLS, DASH, SCTE-35, VAST and subtitles as you edit them, opens todo lists and CSV files as checklists and tables, and previews Markdown and SVG live.">
 <meta name="theme-color" content="#021A18">
 <link rel="canonical" href="https://bracebox.oknice.dev/">
 <meta property="og:type" content="website">
@@ -59,7 +59,7 @@ code, kbd { font-family: var(--mono); }
 .nav-links a { text-decoration: none; transition: color .2s; }
 .nav-links a:hover { color: var(--ink); }
 .nav .btn { height: 40px; padding: 0 16px; font-size: 14.5px; border-radius: 12px; }
-@media (max-width: 800px) { .nav-links { display: none; } .nav .btn { margin-left: auto; } }
+@media (max-width: 900px) { .nav-links { display: none; } .nav .btn { margin-left: auto; } }
 
 /* ───────────── Hero ───────────── */
 .hero { position: relative; padding: 124px 0 56px; overflow: hidden; isolation: isolate; }
@@ -565,6 +565,54 @@ a.eyebrow:hover > span { transform: translateX(3px); }
 .thumbs i:nth-child(5) { background: linear-gradient(90deg, #3A1030, #021A18 70%); }
 .thumbs i:nth-child(6) { background: linear-gradient(45deg, #0C4B43, #3A1030); }
 .thumbs i.on { transform: scale(1.18); box-shadow: 0 0 0 2px var(--amber), 0 10px 24px rgba(0,0,0,.5); }
+/* Documents: todo lists, tables, previews */
+.ext { margin-left: 2px; padding: 4px 8px; border-radius: 8px; background: rgba(18,201,182,.16); color: var(--teal-2); font: 600 13px/1 var(--mono); letter-spacing: 0; vertical-align: 4px; white-space: nowrap; }
+.docbox { border-radius: 14px; background: #03211F; box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.cap { display: block; margin: 12px 0 6px; font-size: 12.5px; color: var(--ink-3); }
+.td-head { display: flex; align-items: center; gap: 12px; padding: 12px 14px 4px; font-size: 14px; color: var(--ink-3); }
+.td-head b { color: var(--ink); font-weight: 650; }
+.td-ring { --p: 33; width: 30px; height: 30px; border-radius: 50%; background: radial-gradient(closest-side, #03211F 70%, transparent 72%), conic-gradient(var(--teal) calc(var(--p) * 1%), rgba(230,255,248,.14) 0); }
+.td-list { padding: 4px 8px 8px; }
+.td-list button { display: flex; width: 100%; align-items: center; gap: 12px; min-height: 40px; padding: 6px; border: 0; border-radius: 10px; background: none; font-size: 15.5px; text-align: left; cursor: pointer; transition: background .2s; }
+.td-list button:hover { background: rgba(230,255,248,.06); }
+.td-list i { flex: none; width: 21px; height: 21px; border-radius: 7px; box-shadow: inset 0 0 0 2px var(--line-2); display: grid; place-items: center; transition: background .2s, transform .3s var(--snappy); }
+.td-list i::after { content: ""; width: 5px; height: 10px; margin-top: -2px; border: solid #03211F; border-width: 0 2.4px 2.4px 0; transform: rotate(45deg) scale(0); transition: transform .25s var(--snappy); }
+.td-list [aria-checked="true"] i { background: var(--teal); box-shadow: none; transform: scale(1.06); }
+.td-list [aria-checked="true"] i::after { transform: rotate(45deg) scale(1); }
+.td-list [aria-checked="true"] span { color: var(--ink-3); text-decoration: line-through; }
+.td-raw em { font-style: normal; color: var(--amber); }
+.td-raw em.hit { border-radius: 3px; animation: hit .9s var(--ease); }
+@keyframes hit { from { background: var(--amber); color: #1F1400; } }
+.seg { display: inline-flex; padding: 3px; margin-bottom: 10px; border-radius: 11px; background: rgba(0,0,0,.3); box-shadow: inset 0 0 0 1px var(--line); }
+.seg button { padding: 8px 14px; border: 0; border-radius: 8px; background: none; color: var(--ink-2); font: 600 13px/1 system-ui, sans-serif; cursor: pointer; transition: background .2s, color .2s; }
+.seg button[aria-pressed="true"] { background: var(--amber); color: #1F1400; }
+.csv { height: 178px; }
+.csv table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.csv th, .csv td { height: 35.6px; padding: 0 14px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--line); }
+.csv tr:last-child td { border-bottom: 0; }
+.csv th { background: rgba(230,255,248,.05); font-weight: 650; }
+.csv .num { text-align: right; } .csv td.num { color: var(--amber); }
+.csv { overflow-x: auto; overflow-y: hidden; }
+.csv pre { margin: 0; padding: 12px 14px; font: 13px/1.9 var(--mono); }
+@media (max-width: 520px) { .csv table { font-size: 12px; } .csv th, .csv td { padding: 0 6px; } .csv tr > :first-child { padding-left: 10px; } .csv tr > :last-child { padding-right: 10px; } .csv pre { font-size: 11.5px; padding: 12px 10px; } }
+.csv pre i { font-style: normal; } .csv .c0 { color: #FF6FCB; } .csv .c1 { color: #3FE0CD; } .csv .c2 { color: #C9A6FF; } .csv .c3 { color: #FFB627; } .csv .cs { color: #8FB8B1; }
+.live { display: grid; grid-template-columns: 1.15fr 1fr; gap: 10px; }
+@media (max-width: 520px) { .live { grid-template-columns: 1fr; } }
+.live textarea { display: block; width: 100%; height: 236px; padding: 12px 14px; border: 0; resize: none; background: none; color: var(--ink); font: 12.5px/1.65 var(--mono); tab-size: 2; }
+@media (pointer: coarse) { .live textarea { font-size: 16px; line-height: 1.45; } }
+.live .docbox:focus-within { box-shadow: inset 0 0 0 1.5px var(--teal); } .live textarea:focus { outline: none; }
+.md-out { height: 236px; padding: 12px 16px; overflow: auto; font-size: 14px; line-height: 1.5; color: var(--ink-2); overflow-wrap: break-word; }
+.md-out > :first-child { margin-top: 0; }
+.bx .md-out h4 { margin: 10px 0 6px; font: 800 19px/1.2 var(--display); letter-spacing: -.01em; color: var(--ink); }
+.bx .md-out h5 { margin: 10px 0 4px; font: 750 15px/1.25 var(--display); color: var(--ink); }
+.bx .md-out p { margin: 0 0 8px; font-size: 14px; } .md-out b { color: var(--ink); }
+.md-out ul { margin: 0 0 8px; padding-left: 20px; } .md-out li.box { list-style: none; margin-left: -20px; }
+.md-out li.box i { display: inline-block; width: 13px; height: 13px; margin-right: 8px; border-radius: 4px; vertical-align: -2px; box-shadow: inset 0 0 0 1.5px var(--ink-3); } .md-out li.box i.on { background: var(--teal); box-shadow: none; }
+.md-out blockquote { margin: 0 0 8px; padding: 6px 12px; border-left: 3px solid var(--amber); border-radius: 0 8px 8px 0; background: rgba(255,182,39,.1); color: var(--ink); }
+.svg-out { display: flex; flex-direction: column; }
+.svg-out .sheet { flex: 1; min-height: 180px; display: grid; place-items: center; background: repeating-conic-gradient(#0B3A33 0 25%, #072D28 0 50%) 0 0 / 18px 18px; }
+.svg-out img { width: 150px; height: 150px; }
+.svg-out small { padding: 9px 14px; min-height: 37px; font-size: 12.5px; line-height: 1.5; color: var(--ink-3); } .svg-out small.err { color: var(--pink-2); }
 .native div { display: flex; gap: 12px; align-items: flex-start; font-size: 15px; color: var(--ink-2); }
 .native div b { display: block; color: var(--ink); font-weight: 650; }
 .native svg { flex: none; width: 26px; height: 26px; color: var(--teal-2); }
@@ -700,7 +748,7 @@ footer .foot-text a { color: var(--ink-2); }
   <div class="wrap">
     <a class="brand" href="#top" aria-label="BraceBox home"><svg aria-hidden="true"><use href="#logo"/></svg>BraceBox</a>
     <nav class="nav-links" aria-label="Sections">
-      <a href="#demo">Try it</a><a href="#speed">Speed</a><a href="#streaming">Streaming</a><a href="#features">Features</a><a href="#faq">FAQ</a>
+      <a href="#demo">Try it</a><a href="#speed">Speed</a><a href="#streaming">Streaming</a><a href="#documents">Documents</a><a href="#features">Features</a><a href="#faq">FAQ</a>
       <a href="https://github.com/oknicedev/bracebox">GitHub</a>
     </nav>
     <a class="btn btn-primary" href="#install"><svg aria-hidden="true"><use href="#i-dl"/></svg>Get it free</a>
@@ -905,6 +953,27 @@ footer .foot-text a { color: var(--ink-2); }
   </div>
 </section>
 
+<section class="sec" id="documents">
+  <div class="wrap">
+    <div class="reveal">
+      <div class="kicker">Todo lists, tables, previews</div>
+      <h2>Some files want to be <em>more than text.</em></h2>
+      <p class="sub">A todo list should have boxes to tick, a CSV should have columns, and an SVG should be a picture. BraceBox shows them that way, and what's saved is still your plain text file. These four work right here: go on, click and type.</p>
+    </div>
+    <div class="bento">
+      <div class="bx w3 reveal"><h3>Todo lists you can tick <span class="ext">.todo</span></h3><p>Markdown todo lists open as a checklist. Click a box to check it, click the text to edit it, press Return for the next item. Start a new document with <code style="white-space:nowrap">-[]</code> and it turns into one as you type.</p>
+        <div class="vis"><div class="docbox"><div class="td-head"><span class="td-ring" id="tdRing" aria-hidden="true"></span><span id="tdSum" aria-live="polite"></span></div><div class="td-list" id="tdList"></div></div>
+          <span class="cap">What's saved. A click changes only what's in the box.</span><div class="mini td-raw" id="tdRaw"></div></div></div>
+      <div class="bx w3 reveal"><h3>Tables, not comma soup <span class="ext">.csv .tsv</span></h3><p>Edit cells in place, swap them with your spreadsheet by copy and paste, and select numbers to see their sum. Changing a cell changes only that cell: quoting, line endings and encoding stay as they were. The plain text is one click away.</p>
+        <div class="vis"><div class="seg" id="csvSeg" role="group" aria-label="Show the CSV as"><button type="button" aria-pressed="true">Table</button><button type="button" aria-pressed="false">Text</button></div><div class="docbox csv" id="csvBox"></div></div></div>
+      <div class="bx w3 reveal"><h3>Markdown, as it'll look <span class="ext">.md</span></h3><p>The preview sits beside the text and scrolls along with it: tables, checkboxes, callouts, front matter and your local images. Images on the web load only when you say so.</p>
+        <div class="vis live"><div class="docbox"><textarea id="mdIn" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Markdown to preview"></textarea></div><div class="docbox md-out" id="mdOut" tabindex="0" role="region" aria-label="Markdown preview"></div></div></div>
+      <div class="bx w3 reveal"><h3>Vector images, live <span class="ext">.svg</span></h3><p>An SVG is drawn as you type it. Zoom in, or put it on a checkerboard, white or black. Break it, and BraceBox names the line and keeps the last good picture up.</p>
+        <div class="vis live"><div class="docbox"><textarea id="svgIn" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="SVG to preview"></textarea></div><div class="docbox svg-out"><div class="sheet"><img id="svgImg" alt="The SVG from the text beside it, drawn"></div><small id="svgMsg" aria-live="polite"></small></div></div></div>
+    </div>
+  </div>
+</section>
+
 <section class="sec" id="features">
   <div class="wrap">
     <div class="reveal">
@@ -914,7 +983,7 @@ footer .foot-text a { color: var(--ink-2); }
     </div>
     <div class="bento">
       <div class="bx w4 reveal"><h3>Opens any text file</h3><p>Code, markup, configs, logs, subtitles, playlists, diffs. JSON is recognised whatever the extension. The status bar names the language, and Markdown colours its code blocks in their own language.</p>
-        <div class="vis langs"><span><b>JSON</b></span><span>JavaScript</span><span>TypeScript</span><span><b>HTML</b></span><span>CSS · SCSS · Less</span><span>XML · SVG</span><span><b>YAML</b></span><span>Python</span><span>Shell</span><span><b>Markdown</b></span><span>HLS .m3u8</span><span>DASH .mpd</span><span><b>WebVTT · SRT</b></span><span>SBV · ASS/SSA</span><span>TTML/DFXP</span><span><b>.diff · .patch</b></span><span>.log · .csv · .txt</span></div></div>
+        <div class="vis langs"><span><b>JSON</b></span><span>JavaScript</span><span>TypeScript</span><span><b>HTML</b></span><span>CSS · SCSS · Less</span><span>XML · SVG</span><span><b>YAML</b></span><span>Python</span><span>Shell</span><span><b>Markdown</b></span><span>HLS .m3u8</span><span>DASH .mpd</span><span><b>WebVTT · SRT</b></span><span>SBV · ASS/SSA</span><span>TTML/DFXP</span><span><b>.diff · .patch</b></span><span><b>.csv · .tsv</b></span><span>.todo</span><span>.log · .txt</span></div></div>
       <div class="bx reveal"><h3>JSON, understood</h3><p>Checked as you type, with the exact line and column of any mistake. Minified files open pretty-printed. Numbers keep their exact text.</p>
         <div class="vis mini"><span class="p">{</span> <span class="k">"id"</span><span class="p">:</span> <span class="n">12345678901234567890</span>
   <span class="k">"ok"</span><span class="p">:</span> <span class="l bad">true</span>
@@ -984,10 +1053,10 @@ footer .foot-text a { color: var(--ink-2); }
     <div class="faq">
       <details class="reveal"><summary>Is it really free?</summary><p>Yes. No trial, no subscription, no account. BraceBox is open source under the MIT license.</p></details>
       <details class="reveal"><summary>How big a file can it open?</summary><p>It's measured with a 142 MB JSON file of 6.6 million lines, which opens in about two seconds including app launch. Files over a million characters open uncoloured, so scrolling stays smooth. Turn Wrap Lines off (⌃⌘W) for files with enormously long lines.</p></details>
-      <details class="reveal"><summary>Is it only for JSON?</summary><p>No. It's a text editor for any text file: JavaScript, TypeScript, HTML, CSS, XML, SVG, YAML, Python, shell scripts, Markdown, subtitles, HLS and DASH playlists, VAST ads, diffs, logs, CSVs. JSON gets extra tricks (validation, pretty-printing, structural diff), and so do streaming files: the Stream Inspector checks and explains them as you type.</p></details>
+      <details class="reveal"><summary>Is it only for JSON?</summary><p>No. It's a text editor for any text file: JavaScript, TypeScript, HTML, CSS, XML, SVG, YAML, Python, shell scripts, Markdown, subtitles, HLS and DASH playlists, VAST ads, diffs, logs, CSVs. JSON gets extra tricks (validation, pretty-printing, structural diff), and so do streaming files: the Stream Inspector checks and explains them as you type. Todo lists open as checklists, CSV and TSV files as tables, and Markdown and SVG get a live preview.</p></details>
       <details class="reveal"><summary>Who's the streaming toolbox for?</summary><p>Anyone who ships video: player, packaging, ad-tech and QA people. Open an HLS playlist, a DASH manifest, a VAST or VMAP response, or a subtitle file, and BraceBox checks it, explains every tag and codec, decodes SCTE-35 cues and segments, lines up renditions, and plays the stream as you've edited it. It's a text editor first, so you fix what it finds right there.</p></details>
       <details class="reveal"><summary>Will it reformat my file when I save?</summary><p>Not unless you ask. A file you haven't touched is written back byte for byte, and a minified file is shown pretty-printed but saved minified, edits included. Format › re-indent (2 or 4 spaces, tabs) is there when you want it, and Undo takes it back.</p></details>
-      <details class="reveal"><summary>Does it send my files anywhere?</summary><p>No. Everything happens on your Mac, with no account, analytics or tracking. BraceBox checks GitHub for a newer version, and otherwise goes online only when you ask it to: opening a URL, following a link to a remote playlist or segment, Reload or Follow Live. It copies ad tracking beacons for you, and never fires one.</p></details>
+      <details class="reveal"><summary>Does it send my files anywhere?</summary><p>No. Everything happens on your Mac, with no account, analytics or tracking. BraceBox checks GitHub for a newer version, and otherwise goes online only when you ask it to: opening a URL, following a link to a remote playlist or segment, Reload or Follow Live, or loading the web images in a Markdown preview. It copies ad tracking beacons for you, and never fires one.</p></details>
       <details class="reveal"><summary>Why does macOS warn me when I open it?</summary><p>Apple charges for notarization and this is a free app, so macOS asks once. Use the Terminal command above to skip the warning, or click Open Anyway in System Settings › Privacy &amp; Security.</p></details>
       <details class="reveal"><summary>How do updates work?</summary><p>BraceBox checks GitHub at launch and twice a day. When there's a new version, choose BraceBox › Install BraceBox &amp; Restart (Settings › About gets a red dot too). It checks the download's SHA-256, its version and that it's signed by the same signer before swapping it in.</p></details>
       <details class="reveal"><summary>Can I make it my default JSON editor?</summary><p>Yes: Settings › General makes BraceBox the default app for JSON and diff files. For anything else, use Finder's Get Info › Open with › Change All.</p></details>
@@ -1155,9 +1224,80 @@ function confetti(el, n = 18, braces = false) { const r = el.getBoundingClientRe
   document.addEventListener("visibilitychange", go);
 })();
 
+/* ───────── Documents: a todo list, a table and two previews that work ───────── */
+{
+  const esc = t => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+  // Todo: each line's spelling stays as written; only the box's character changes.
+  const todo = [["- [", "x", "] ", "Book the cabin"], ["-[", " ", "] ", "Pack the chargers"], ["* [", " ", "] ", "Water the plants"]];
+  const list = $("tdList"), raw = hit => {
+    $("tdRaw").innerHTML = todo.map(([a, c, b, t], i) => `${esc(a)}<em${i === hit ? ' class="hit"' : ""}>${c}</em>${esc(b)}${esc(t)}`).join("\n");
+    const done = todo.filter(t => t[1] === "x").length;
+    $("tdSum").innerHTML = `<b>${done} of ${todo.length} done</b> · ${done === todo.length ? "all set" : todo.length - done + " to go"}`;
+    $("tdRing").style.setProperty("--p", Math.round(done / todo.length * 100));
+  };
+  todo.forEach((t, i) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.setAttribute("role", "checkbox"); b.setAttribute("aria-checked", t[1] === "x");
+    b.innerHTML = `<i></i><span>${esc(t[3])}</span>`;
+    b.onclick = () => { t[1] = t[1] === "x" ? " " : "x"; b.setAttribute("aria-checked", t[1] === "x"); raw(i); };
+    list.append(b);
+  });
+  raw();
+
+  // CSV: the same rows as a table and as text, a colour per column.
+  const rows = [["order_id", "customer", "city", "total"], ["1042", "Lindqvist, Alma", "Malmö", "349.00"], ["1043", "Chidi Okafor", "Lagos", "89.50"], ["1044", "Dana Ruiz", "Sevilla", "1210.00"], ["1045", "Finn Olsen", "Oslo", "45.25"]];
+  const right = c => c === 0 || c === 3 ? ' class="num"' : "";
+  const views = [
+    "<table>" + rows.map((r, i) => "<tr>" + r.map((v, c) => i ? `<td${right(c)}>${esc(v)}</td>` : `<th scope="col"${right(c)}>${esc(v)}</th>`).join("") + "</tr>").join("") + "</table>",
+    "<pre>" + rows.map(r => r.map((v, c) => `<i class="c${c}">${esc(v.includes(",") ? `"${v}"` : v)}</i>`).join('<i class="cs">,</i>')).join("\n") + "</pre>",
+  ];
+  const seg = [...$("csvSeg").children], view = k => { seg.forEach((b, i) => b.setAttribute("aria-pressed", i === k)); $("csvBox").innerHTML = views[k]; };
+  seg.forEach((b, i) => b.onclick = () => view(i));
+  view(0);
+
+  // Markdown: a small reader for the page (the app's knows all of GitHub's).
+  const inline = t => esc(t).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\*(.+?)\*/g, "<em>$1</em>");
+  const md = src => {
+    let out = "", items = "", para = [];
+    const flush = () => { if (para.length) out += `<p>${para.map(inline).join(" ")}</p>`; if (items) out += `<ul>${items}</ul>`; para = []; items = ""; };
+    for (const l of src.split("\n")) {
+      let m;
+      if (m = /^(#{1,6})\s+(.*)/.exec(l)) { flush(); const h = m[1].length === 1 ? "h4" : "h5"; out += `<${h}>${inline(m[2])}</${h}>`; }
+      else if (m = /^\s*[-*+]\s+\[([ xX])\]\s*(.*)/.exec(l)) { if (para.length) flush(); items += `<li class="box"><i${m[1] === " " ? "" : ' class="on"'}></i>${inline(m[2])}</li>`; }
+      else if (m = /^\s*[-*+]\s+(.*)/.exec(l)) { if (para.length) flush(); items += `<li>${inline(m[1])}</li>`; }
+      else if (m = /^>\s?(.*)/.exec(l)) { flush(); out += `<blockquote>${inline(m[1])}</blockquote>`; }
+      else if (!l.trim()) flush();
+      else { if (items) flush(); para.push(l); }
+    }
+    flush();
+    return out;
+  };
+  const mdIn = $("mdIn");
+  mdIn.value = "# Release notes\n\nOpens **big files**, *fast*.\n\n- [x] Fold everything\n- [ ] Rule the world\n\n> No big deal.\n\nPress `⌘I` to hide this.\n";
+  (mdIn.oninput = () => { $("mdOut").innerHTML = md(mdIn.value); })();
+
+  // SVG: shown as an image, so nothing in it can run or load. Broken text keeps the last good one.
+  const svgIn = $("svgIn"), msg = $("svgMsg");
+  svgIn.value = '<svg viewBox="0 0 100 100">\n  <circle cx="50" cy="50" r="42"\n    fill="#FFB627"/>\n  <circle cx="36" cy="42" r="5"/>\n  <circle cx="64" cy="42" r="5"/>\n  <path d="M32 60 Q50 80 68 60"\n    fill="none" stroke="#000"\n    stroke-width="5"/>\n</svg>\n';
+  (svgIn.oninput = () => {
+    const d = new DOMParser().parseFromString(svgIn.value, "image/svg+xml"), e = d.querySelector("parsererror");
+    const bad = e || d.documentElement.localName !== "svg";
+    msg.classList.toggle("err", !!bad);
+    if (bad) {
+      const n = e && /line (?:number )?(\d+)/i.exec(e.textContent);
+      msg.textContent = n ? `Line ${n[1]}: not valid XML yet` : e ? "Not valid XML yet" : "The root element isn't <svg>";
+      return;
+    }
+    $("svgImg").src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(d.documentElement.namespaceURI ? svgIn.value : svgIn.value.replace(/<svg(?=[\s>/])/, '<svg xmlns="http://www.w3.org/2000/svg"'));
+    const b = (d.documentElement.getAttribute("viewBox") || "").trim().split(/[\s,]+/);
+    msg.textContent = b.length === 4 ? `${b[2]} × ${b[3]} · try another colour` : "Drawn as you type";
+  })();
+}
+
 /* ───────── File-type ticker ───────── */
 {
-  const FT = [["json", "#FFB627"], ["js", "#FF6FCB"], ["ts", "#3FE0CD"], ["tsx", "#3FE0CD"], ["html", "#FF6FCB"], ["css", "#C9A6FF"], ["scss", "#C9A6FF"], ["xml", "#FFB627"], ["svg", "#3FE0CD"], ["yaml", "#FF6FCB"], ["py", "#FFB627"], ["sh", "#3FE0CD"], ["md", "#C9A6FF"], ["m3u8", "#FF6FCB"], ["mpd", "#FFB627"], ["vtt", "#3FE0CD"], ["srt", "#C9A6FF"], ["ass", "#FF6FCB"], ["sbv", "#3FE0CD"], ["ttml", "#FFB627"], ["vast.xml", "#C9A6FF"], ["diff", "#3FE0CD"], ["patch", "#C9A6FF"], ["log", "#FF6FCB"], ["csv", "#FFB627"], ["txt", "#3FE0CD"]];
+  const FT = [["json", "#FFB627"], ["js", "#FF6FCB"], ["ts", "#3FE0CD"], ["tsx", "#3FE0CD"], ["html", "#FF6FCB"], ["css", "#C9A6FF"], ["scss", "#C9A6FF"], ["xml", "#FFB627"], ["svg", "#3FE0CD"], ["yaml", "#FF6FCB"], ["py", "#FFB627"], ["sh", "#3FE0CD"], ["md", "#C9A6FF"], ["m3u8", "#FF6FCB"], ["mpd", "#FFB627"], ["vtt", "#3FE0CD"], ["srt", "#C9A6FF"], ["ass", "#FF6FCB"], ["sbv", "#3FE0CD"], ["ttml", "#FFB627"], ["vast.xml", "#C9A6FF"], ["diff", "#3FE0CD"], ["patch", "#C9A6FF"], ["log", "#FF6FCB"], ["csv", "#FFB627"], ["tsv", "#C9A6FF"], ["todo", "#3FE0CD"], ["txt", "#FF6FCB"]];
   const html = FT.map(([e, c]) => `<span class="ft"><i style="--c:${c}"></i>.${e}</span>`).join("");
   $("ticker").innerHTML = html + html.replace(/<span class="ft">/g, '<span class="ft" aria-hidden="true">');
 }

@@ -43,4 +43,8 @@ It's a small editor written for the page, not the app: nothing in it leaves the 
   open read-only.
 - "Things to try" lists twelve things to do; doing all of them earns the black belt and a Share button.
 
+The **Documents** section has four small ones of its own: a todo list that shows the markdown it would save,
+a CSV that switches between table and text, and markdown and SVG you can edit beside their preview. The SVG is
+shown as an image, so nothing in it runs or loads; the markdown reader covers only the basics.
+
 Speed figures on the page come from the README's *Speed* table. Keep them in step if that changes.
