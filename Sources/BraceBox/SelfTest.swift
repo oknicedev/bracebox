@@ -800,6 +800,188 @@ enum SelfTest {
             check(!doc.isNeutral, "an opened file has its language from the start")
         }
 
+        // Todo lists: lenient about how they're written, shown as a checklist, saved as markdown.
+        do {
+            func item(_ s: String) -> (Bool, String)? {
+                let l = TodoList(s as NSString)
+                guard let f = l.lines.first, f.isItem else { return nil }
+                return (f.isChecked, l.content(0))
+            }
+            let open = ["-[ ] Item 1", "-[] Item 1", "-[ ]Item 1", "-[]Item 1", "- [ ] Item 1", "- [] Item 1", "* [ ]  Item 1", "+ [  ] Item 1", "  -  [ ] Item 1", "\t-[] Item 1", "1. [ ] Item 1", "[ ] Item 1"]
+            check(open.allSatisfy { item($0).map { !$0.0 && $0.1 == "Item 1" } ?? false }, "todo: every spacing of an open item is read")
+            let closed = ["-[X] Item 2", "-[x] Item 2", "- [x] Item 2", "-[X]Item 2", "- [ x ] Item 2", "* [X] Item 2"]
+            check(closed.allSatisfy { item($0).map { $0.0 && $0.1 == "Item 2" } ?? false }, "todo: …and of a finished one")
+            check(["- Item", "-[x](a.html)", "- [link](a.html)", "[x]: http://a", "-[y] Item", "text [ ] more", "-["].allSatisfy { item($0) == nil }, "todo: links, bullets and text aren't items")
+            check(["-[] ", "-[ ] ", "- [ ] ", "-[x] a", "\n-[]a"].allSatisfy { JSONDocument.language(of: $0).syntax == .todo }
+                  && ["-[]", "-[ ]", "- [", "[ ] a", "[]", "- a", "--[] "].allSatisfy { JSONDocument.language(of: $0).syntax != .todo }, "todo: what starts a list, and what doesn't (yet)")
+
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bracebox-todo-\(getpid())")
+            try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+            func opened(_ text: String, _ name: String = "a.todo") -> (JSONDocument, DocWindowController) {
+                let u = dir.appendingPathComponent(name)
+                try! Data(text.utf8).write(to: u)
+                let d = JSONDocument()
+                try! d.read(from: u, ofType: "public.plain-text")
+                d.fileURL = u
+                d.makeWindowControllers()
+                d.controller!.window!.contentView!.layoutSubtreeIfNeeded()
+                return (d, d.controller!)
+            }
+            func saved(_ d: JSONDocument) -> String { String(decoding: try! d.data(ofType: "public.plain-text"), as: UTF8.self) }
+            func wait(_ s: Double = 0.05) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
+            func click(_ wc: DocWindowController, _ p: NSPoint) {
+                let q = wc.checklist.convert(p, to: nil)
+                for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    let e = NSEvent.mouseEvent(with: t, location: q, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                               windowNumber: wc.window!.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+                    if t == .leftMouseDown { NSApp.postEvent(NSEvent.mouseEvent(with: .leftMouseUp, location: q, modifierFlags: [], timestamp: e.timestamp, windowNumber: e.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0)!, atStart: false) }   // ends the editor's own tracking
+                    t == .leftMouseDown ? wc.checklist.mouseDown(with: e) : wc.checklist.mouseUp(with: e)
+                }
+                wait()
+            }
+            func type(_ wc: DocWindowController, _ s: String) {
+                for c in s { (wc.window!.firstResponder as! NSTextView).insertText(String(c), replacementRange: NSRange(location: NSNotFound, length: 0)) }
+            }
+            func press(_ wc: DocWindowController, _ sel: Selector) { (wc.window!.firstResponder as! NSTextView).doCommand(by: sel); wait() }
+
+            // A .todo file: clicks change one character, everything else stays as written.
+            let text = "# Shop\r\n-[] Milk\r\n-[X]Eggs\r\n  * [ ]  Bread  \r\nnote\r\n"
+            let (d, wc) = opened(text)
+            check(d.syntax == .todo && wc.showsChecklist && !wc.checklistScroll.isHidden && wc.textScroll.isHidden, "todo: a .todo file opens as a checklist")
+            check(saved(d) == text && !d.isDocumentEdited, "todo: …untouched by that")
+            check(wc.checklist.summary == "1 of 3 done", "todo: …with its progress (\(wc.checklist.summary))")
+            click(wc, wc.checklist.boxCenter(line: 1)!)
+            check(saved(d) == text.replacingOccurrences(of: "-[] Milk", with: "-[X] Milk") && d.isDocumentEdited, "todo: clicking a box checks it in the markdown (X, as this list writes it)")
+            click(wc, wc.checklist.boxCenter(line: 2)!)
+            check(saved(d).contains("-[ ]Eggs\r\n"), "todo: clicking a checked one clears it")
+            click(wc, wc.checklist.boxCenter(line: 3)!)
+            check(saved(d).contains("  * [X]  Bread  \r\n"), "todo: a nested one too, spacing kept")
+            for _ in 0..<3 { wc.checklist.undo(nil) }
+            check(saved(d) == text, "todo: each click is one undo step")
+            wait(0.4)
+            check(!d.isDocumentEdited, "todo: undone to the start, the file isn't edited")
+            // Editing in place.
+            click(wc, NSPoint(x: wc.checklist.boxCenter(line: 1)!.x + 200, y: wc.checklist.boxCenter(line: 1)!.y))
+            check(wc.checklist.editing == 1 && wc.window?.firstResponder === wc.checklist.editorView, "todo: clicking an item's text edits it")
+            press(wc, #selector(NSResponder.moveToEndOfLine(_:)))
+            type(wc, ", oat")
+            check(saved(d).contains("-[] Milk, oat\r\n"), "todo: typing goes into the markdown")
+            press(wc, #selector(NSResponder.deleteBackward(_:)))
+            check(saved(d).contains("-[] Milk, oa\r\n"), "todo: …and ⌫")
+            press(wc, #selector(NSResponder.insertNewline(_:)))
+            type(wc, "Tea")
+            check(saved(d).contains("-[] Milk, oa\r\n-[] Tea\r\n-[X]Eggs"), "todo: Return adds an item in the same style (\(saved(d).debugDescription))")
+            press(wc, #selector(NSResponder.insertTab(_:)))
+            check(saved(d).contains("\r\n  -[] Tea\r\n") && wc.checklist.list.lines[2].depth == 1 && wc.checklist.editing == 2, "todo: Tab nests it")
+            press(wc, #selector(NSResponder.insertBacktab(_:)))
+            check(saved(d).contains("\r\n-[] Tea\r\n"), "todo: ⇧Tab takes it out again")
+            press(wc, #selector(NSResponder.moveToBeginningOfLine(_:)))
+            press(wc, #selector(NSResponder.deleteBackward(_:)))
+            check(saved(d).contains("-[] Milk, oaTea\r\n-[X]Eggs") && wc.checklist.editorView.selectedRange().location == 8, "todo: ⌫ at the start joins it to the one before")
+            var steps = 0
+            while wc.textView.undoManager!.canUndo, steps < 30 { wc.checklist.undo(nil); steps += 1 }
+            check(saved(d) == text && steps <= 8, "todo: undo takes it all back, typing in runs (\(steps) steps)")
+            // Keys with no line being edited.
+            wc.checklist.select(line: 1)
+            func key(_ code: UInt16, _ ch: String, _ mods: NSEvent.ModifierFlags = []) -> NSEvent {
+                NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mods, timestamp: 0, windowNumber: wc.window!.windowNumber, context: nil, characters: ch, charactersIgnoringModifiers: ch, isARepeat: false, keyCode: code)!
+            }
+            wc.focusChecklistForTest()
+            wc.checklist.keyDown(with: key(49, " "))
+            check(saved(d).contains("-[X] Milk"), "todo: Space checks the selected item")
+            check(wc.checklist.performKeyEquivalent(with: key(36, "\r", .command)) && saved(d).contains("-[ ] Milk"), "todo: ⌘Return unchecks it")
+            wc.checklist.keyDown(with: key(51, "\u{7F}"))
+            check(!saved(d).contains("Milk") && saved(d).hasPrefix("# Shop\r\n-[X]Eggs"), "todo: ⌫ deletes it")
+            wc.checklist.addItem(nil)
+            type(wc, "Jam")
+            check(saved(d).hasSuffix("note\r\n-[ ] Jam\r\n") || saved(d).hasSuffix("note\r\n-[] Jam\r\n"), "todo: Add item goes at the end (\(saved(d).suffix(24).debugDescription))")
+            // Pasted lines become items.
+            wc.checklist.editorView.insertText(" a\n- [x] b\nc", replacementRange: NSRange(location: NSNotFound, length: 0))
+            wait()
+            check(saved(d).contains("] Jam a\r\n- [x] b\r\n-[") && wc.checklist.list.total == 5, "todo: pasted lines become items (\(saved(d).suffix(50).debugDescription))")
+            _ = wc.window!.firstResponder!.tryToPerform(Selector(("undo:")), with: nil)   // as Edit › Undo
+            check(!saved(d).contains("- [x] b") && saved(d).contains("] Jam\r\n"), "todo: Edit › Undo, while editing, takes the paste back")
+            wc.checklist.focus()
+            click(wc, wc.checklist.deleteCenter(line: 2)!)
+            check(!saved(d).contains("Bread") && saved(d).contains("-[X]Eggs\r\nnote"), "todo: the × deletes an item")
+            let boxes = (wc.checklist.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElement }.filter { $0.accessibilityRole() == .checkBox }
+            check(boxes.map { $0.accessibilityLabel() } == ["Eggs", "Jam"] && boxes[0].accessibilityValue() as? Int == 1, "todo: VoiceOver sees checkboxes")
+            _ = boxes[1].accessibilityPerformPress()
+            check(saved(d).contains("[X] Jam"), "todo: …and can check them")
+            // Search, replace and Go to Line act on the checklist.
+            wc.searchFor("eggs")
+            check(wc.checklist.selected == 1 && wc.searchCountText == "1 of 1", "todo: search selects the item it's in (\(wc.searchCountText))")
+            wc.searchFor("")
+            wc.goTo(line: 3)
+            check(wc.checklist.selected == 2 && wc.checklist.editing == nil, "todo: Go to Line too")
+            // The markdown itself, on request.
+            wc.toggleChecklist(nil)
+            check(!wc.showsChecklist && !wc.textScroll.isHidden && wc.checklistScroll.isHidden && wc.window?.firstResponder === wc.textView, "todo: Show as Checklist switches to the markdown")
+            wc.toggleChecklist(nil)
+            check(wc.showsChecklist && wc.textScroll.isHidden, "todo: …and back")
+            d.updateChangeCount(.changeCleared)
+            d.close()
+
+            // A new document turns into a checklist as "-[] " is typed, with the cursor in the item.
+            for start in ["-[] ", "-[ ] "] {
+                let nd = JSONDocument()
+                nd.makeWindowControllers()
+                let nwc = nd.controller!
+                nwc.window!.makeFirstResponder(nwc.textView)
+                type(nwc, String(start.dropLast()))
+                let before = nwc.showsChecklist
+                type(nwc, " ")
+                check(!before && nwc.showsChecklist && nd.syntax == .todo && nwc.checklist.editing == 0, "todo: typing \(start.debugDescription) in a new document makes it a checklist")
+                type(nwc, "Milk")
+                press(nwc, #selector(NSResponder.insertNewline(_:)))
+                type(nwc, "Eggs")
+                check(saved(nd) == start + "Milk\n" + start + "Eggs", "todo: …typing carries on in it (\(saved(nd).debugDescription))")
+                check(nd.suggestedExtension == "todo", "todo: …and it suggests .todo when saved")
+                if start == "-[] " {
+                    nd.fileURL = dir.appendingPathComponent("new.todo")
+                    check(nwc.showsChecklist && !nd.isNeutral, "todo: saved as .todo it's still a checklist")
+                } else {
+                    nd.fileURL = dir.appendingPathComponent("new.md")
+                    check(nwc.showsChecklist && nd.syntax == .markdown, "todo: …as .md too")
+                }
+                nd.fileURL = nil
+                nd.updateChangeCount(.changeCleared)
+                nd.close()
+            }
+            let ud = JSONDocument()
+            ud.makeWindowControllers()
+            let uwc = ud.controller!
+            uwc.window!.makeFirstResponder(uwc.textView)
+            type(uwc, "-[] a")
+            var n = 0
+            while uwc.textView.undoManager!.canUndo, n < 10 { if uwc.showsChecklist { uwc.checklist.undo(nil) } else { uwc.textView.undoManager!.undo() }; n += 1 }
+            check(uwc.textView.string.isEmpty && !uwc.showsChecklist && uwc.window?.firstResponder === uwc.textView, "todo: undone to nothing, a new document is plain text again")
+            ud.updateChangeCount(.changeCleared)
+            ud.close()
+
+            let (md, mwc) = opened("- [ ] a\n", "b.md")
+            check(!mwc.showsChecklist && !mwc.textScroll.isHidden, "todo: a .md file opens as text")
+            mwc.toggleChecklist(nil)
+            check(mwc.showsChecklist, "todo: …and shows as a checklist on request")
+            md.close()
+            let (ed, ewc) = opened("", "empty.todo")
+            check(ewc.showsChecklist && ewc.checklist.summary == "No items", "todo: an empty .todo file is an empty checklist")
+            ewc.checklist.addItem(nil)
+            type(ewc, "First")
+            check(saved(ed) == "- [ ] First", "todo: …whose first item is standard markdown")
+            ed.updateChangeCount(.changeCleared)
+            ed.close()
+            let t0 = CFAbsoluteTimeGetCurrent()
+            let (bd, bwc) = opened((0..<5_000).map { "- [\($0 % 3 == 0 ? "x" : " ")] Item number \($0) of a long list\n" }.joined())
+            let t1 = CFAbsoluteTimeGetCurrent()
+            bwc.checklist.toggle(1)
+            let t2 = CFAbsoluteTimeGetCurrent()
+            check(bwc.checklist.list.done == 1668 && t1 - t0 < 2 && t2 - t1 < 0.15, String(format: "todo: 5,000 items open in %.2f s, a click takes %.0f ms", t1 - t0, (t2 - t1) * 1000))
+            bd.updateChangeCount(.changeCleared)
+            bd.close()
+        }
+
         // One editor: minified JSON is shown pretty-printed, saved minified; text folds.
         do {
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bracebox-fold-\(getpid())")
@@ -1280,6 +1462,18 @@ enum SelfTest {
             let first = open(url)
             check(first != nil && !dc.documents.contains(blank) && dc.documents.count == 1,
                   "opening a file closes the blank new document")
+            dc.documents.forEach { $0.close() }
+            let todo = FileManager.default.temporaryDirectory.appendingPathComponent("bracebox-\(getpid()).todo")
+            try! Data("-[] a\n".utf8).write(to: todo)
+            let td = open(todo) as? JSONDocument
+            check(td?.controller?.showsChecklist == true && td?.fileType == "dev.oknice.bracebox.todo", "todo: opened as a Todo List document (\(td?.fileType ?? "-"))")
+            td?.controller?.checklist.toggle(0)
+            td?.save(nil)
+            let until = Date().addingTimeInterval(5)
+            while td?.isDocumentEdited == true && Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+            check((try? String(contentsOf: todo, encoding: .utf8)) == "-[x] a\n", "todo: ⌘S writes the markdown to the file")
+            td?.close()
+            try? FileManager.default.removeItem(at: todo)
             dc.documents.forEach { $0.close() }
             let typed = newDoc()
             typed.controller?.textView.insertText("notes", replacementRange: NSRange(location: 0, length: 0))

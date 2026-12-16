@@ -48,6 +48,13 @@ enum CodeHighlighter {
         case .ass: Lex.ass(s, all, &out)
         case .python: Lex.python(s, all, &out)
         case .markdown: Lex.markdown(s, all, &out)
+        case .todo:
+            Lex.markdown(s, all, &out)
+            for l in TodoList(ns).lines where l.isItem {   // boxes however they're spaced; finished items dimmed
+                out.add(l.range.location, l.box.location - 1, .punctuation)
+                out.add(l.box.location - 1, NSMaxRange(l.box) + 1, .keyword)
+                if l.isChecked { out.add(l.content.location, NSMaxRange(l.content), .comment) }
+            }
         case .shell, .diff: break
         }
         switch syntax {

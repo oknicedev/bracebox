@@ -33,6 +33,11 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     private var gutter: Gutter!
     let textScroll = EdgeRevealScrollView()
     private(set) var textView: NSTextView!
+    /// Todo lists: the checklist shown over the text (which stays the document; see ChecklistView).
+    let checklist = ChecklistView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+    let checklistScroll = EdgeRevealScrollView()
+    /// View › Show as Checklist, once picked. Until then todo lists show as one and markdown doesn't.
+    private var checklistChoice: Bool?
     private(set) var textRuler: TextRuler!
     /// Lines changed since the last save (the gutter's bars) and the toolbar pill that sums them up.
     let changes = ChangeTracker()
@@ -113,7 +118,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         guard let w = window else { return }
         w.delegate = self
 
-        for s in [treeScroll, textScroll] {
+        for s in [treeScroll, textScroll, checklistScroll] {
             s.hasVerticalScroller = true
             s.hasHorizontalScroller = true
             s.autohidesScrollers = true
@@ -200,8 +205,17 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             self.foldControl?.isEnabled = self.folding.regions.count > 0
         }
 
+        checklist.source = tv
+        checklist.undo = textUndo
+        checklist.onStatus = { [weak self] in self?.textViewDidChangeSelection(Notification(name: NSTextView.didChangeSelectionNotification)) }
+        checklistScroll.hasHorizontalScroller = false
+        checklistScroll.documentView = checklist
+        checklistScroll.isHidden = true
+        checklistScroll.contentView.postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(checklistResized(_:)), name: NSView.frameDidChangeNotification, object: checklistScroll.contentView)
+
         let main = editorArea
-        for s in [treeScroll, textScroll] {
+        for s in [treeScroll, textScroll, checklistScroll] {
             main.addSubview(s)
             NSLayoutConstraint.activate([
                 s.leadingAnchor.constraint(equalTo: main.leadingAnchor), s.trailingAnchor.constraint(equalTo: main.trailingAnchor),
@@ -303,7 +317,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             topTint.topAnchor.constraint(equalTo: topBars.topAnchor), topTint.bottomAnchor.constraint(equalTo: topBars.bottomAnchor),
         ])
         editorArea.topBars = topBars
-        editorArea.scrollViews = [treeScroll, textScroll]
+        editorArea.scrollViews = [treeScroll, textScroll, checklistScroll]
         let stack = NSStackView(views: [main, status])
         stack.orientation = .vertical
         stack.spacing = 0
@@ -497,8 +511,11 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     private func showMode() {
         let text = doc.mode == .text
         if text && !textLoaded { loadText() }
+        let list = showsChecklist
         treeScroll.isHidden = text
-        textScroll.isHidden = !text
+        textScroll.isHidden = !text || list
+        if list, checklistScroll.isHidden { checklist.reset() } else if list { checklist.reload() }
+        checklistScroll.isHidden = !list
         modeControl?.selectedSegment = text ? 1 : 0
         folding.kind = FoldScanner.kind(syntax: doc.syntax, json: !doc.isPlainText)
         foldControl?.isEnabled = folding.regions.count > 0
@@ -506,7 +523,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         searchField?.placeholderString = Finder.useRegex ? "Search (regex)" : "Search"
         if text {
             tree.highlight = nil
-            window?.makeFirstResponder(textView)
+            focusContent()
         } else {
             tree.model = doc.model
             tree.reload()
@@ -523,8 +540,33 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         }
     }
 
+    // MARK: Checklist
+
+    /// Whether the text is a todo list, or markdown (which can have one in it), and not too big for it.
+    private var canShowChecklist: Bool {
+        doc.mode == .text && textLoaded && (doc.syntax == .todo || doc.syntax == .markdown)
+            && (textView.textStorage?.length ?? 0) <= CodeHighlighter.maxLength
+    }
+
+    /// The checklist is up instead of the text.
+    var showsChecklist: Bool { canShowChecklist && (checklistChoice ?? (doc.syntax == .todo)) }
+
+    /// View › Show as Checklist: the checklist, or the markdown it's made from.
+    @objc func toggleChecklist(_ sender: Any?) {
+        guard canShowChecklist else { NSSound.beep(); return }
+        checklistChoice = !showsChecklist
+        showMode()
+        if !showsChecklist { textView.scrollRangeToVisible(textView.selectedRange()) }
+    }
+
+    @objc private func checklistResized(_ note: Notification) {
+        checklist.setFrameSize(NSSize(width: checklistScroll.contentView.bounds.width, height: checklist.frame.height))
+        checklist.fit()
+    }
+
     private func loadText() {
         let bytes = doc.displayBytes()
+        checklistScroll.isHidden = true   // showMode brings it back, starting afresh
         folding.unfoldAll()
         textView.string = String(decoding: bytes, as: UTF8.self)
         folding.kind = FoldScanner.kind(syntax: doc.syntax, json: !doc.isPlainText)
@@ -662,6 +704,13 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             let lineEnd = li + 1 < count ? textRuler.lineStart(li + 1) - 1 : len
             let loc = min(start + column - 1, max(start, lineEnd))
             let r = NSRange(location: loc, length: 0)
+            if showsChecklist {
+                textView.setSelectedRange(r)
+                checklist.reveal(r)
+                focusContent()
+                updateStatus()
+                return true
+            }
             folding.reveal(NSRange(location: start, length: max(0, lineEnd - start)))
             window?.makeFirstResponder(textView)
             textView.setSelectedRange(r)
@@ -713,9 +762,12 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     /// A neutral (new, unsaved) document takes the language its text shows.
     private func followLanguage() {
         let ns = textView.string as NSString
+        // A checklist stays one until it's empty, whatever its first line becomes.
+        if showsChecklist, ns.length > 0 { return }
         let (json, syntax) = JSONDocument.language(of: ns.substring(to: min(ns.length, 4096)))
         guard json == doc.isPlainText || syntax != doc.syntax else { return }
         applyLanguage(json: json, syntax: syntax)
+        if showsChecklist { checklist.edit(at: textView.selectedRange().location) }   // "-[] " typed: carry on in the item
     }
 
     private func applyLanguage(json: Bool, syntax: Syntax?) {
@@ -735,6 +787,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         let syntax = Syntax.detect(url: url, store)
         let json = syntax == nil && !JSONDocument.looksLikePlainText(url: url, store)
         guard json == doc.isPlainText || syntax != doc.syntax else { return }
+        if showsChecklist, syntax == .markdown { checklistChoice = true }   // saved as .md: still a checklist here
         applyLanguage(json: json, syntax: syntax)
         if json { scheduleValidation() }
     }
@@ -969,6 +1022,12 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         guard let line = forward ? changes.next(after: here) : changes.previous(before: here) else { NSSound.beep(); return }
         _ = textRuler.lineCount   // line starts scanned to the end
         let loc = min(textRuler.lineStart(line), (textView.string as NSString).length)
+        if showsChecklist {
+            textView.setSelectedRange(NSRange(location: loc, length: 0))
+            checklist.reveal(NSRange(location: loc, length: 0))
+            focusContent()
+            return
+        }
         _ = folding.unfoldLines(touching: NSRange(location: loc, length: 0))
         textView.setSelectedRange(NSRange(location: loc, length: 0))
         textView.scrollRangeToVisible(NSRange(location: loc, length: 0))
@@ -991,6 +1050,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
 
     func textDidChange(_ notification: Notification) {
         if doc.isNeutral { followLanguage() }
+        if showsChecklist { checklist.reload() }
         textChanged = true
         doc.updateChangeCount(.changeDone)
         scheduleValidation()
@@ -1223,6 +1283,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     }
 
     private func focusContent() {
+        if showsChecklist { checklist.focus(); return }
         window?.makeFirstResponder(doc.mode == .text ? textView : tree)
     }
 
@@ -1298,8 +1359,12 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             let r = textMatches[matchIndex]
             folding.reveal(r)
             textView.setSelectedRange(r)
-            textView.scrollRangeToVisible(r)
-            textView.showFindIndicator(for: r)
+            if showsChecklist {
+                checklist.reveal(r)
+            } else {
+                textView.scrollRangeToVisible(r)
+                textView.showFindIndicator(for: r)
+            }
         }
         updateStatus()
     }
@@ -1598,6 +1663,8 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             if m.isValid && !m.rowItem.isEmpty {
                 left = m.path(tree.selected) + "   ·   " + m.kindDescription(m.node(tree.selected))
             }
+        } else if showsChecklist {
+            left = checklist.summary
         } else if textLoaded {
             let sel = textView.selectedRange()
             let li = textRuler.lineIndex(of: sel.location)
@@ -1656,9 +1723,12 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         let q = query
         let tv = textView as? DropTextView
         if doc.mode == .text, !q.isEmpty, finder.text == q, finder.re != nil {
-            tv?.setFindMatches(textMatches, current: matchIndex >= 0 && matchIndex < textMatches.count ? textMatches[matchIndex] : nil)
+            let current = matchIndex >= 0 && matchIndex < textMatches.count ? textMatches[matchIndex] : nil
+            tv?.setFindMatches(textMatches, current: current)
+            if showsChecklist { checklist.setFindMatches(textMatches, current: current) }
         } else {
             tv?.setFindMatches([], current: nil)
+            checklist.setFindMatches([], current: nil)
         }
         guard barOpen else { return }
         if q.isEmpty {
@@ -1742,7 +1812,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         topTint.color = t.gutter
         findBar.apply(t)
         syncChips()
-        for sv in [treeScroll, textScroll] {
+        for sv in [treeScroll, textScroll, checklistScroll] {
             sv.drawsBackground = !clear
             sv.backgroundColor = t.canvas
         }
@@ -1755,12 +1825,14 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         textRuler.needsDisplay = true
         gutter.needsDisplay = true
         tree.needsDisplay = true
+        checklist.applyTheme()
         stream.inspector.applyTheme()
         updateHighlighting(now: true)
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
         tree.needsDisplay = true
+        checklist.needsDisplay = true
         (textView as? DropTextView)?.focusChanged()
         if let url = doc.fileURL, let st = FileSidebar.handoff(for: url) {
             FileSidebar.handoff = nil   // opened from a sidebar: look the same, don't scroll
@@ -1935,6 +2007,9 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         case #selector(togglePlainText(_:)):
             item.state = doc.isPlainText ? .on : .off
             return true
+        case #selector(toggleChecklist(_:)):
+            item.state = showsChecklist ? .on : .off
+            return canShowChecklist
         case #selector(compareWith(_:)):
             return !doc.isPlainText
         case #selector(collapseAll(_:)), #selector(foldHere(_:)):

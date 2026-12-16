@@ -13,6 +13,7 @@ enum Syntax {
     case webvtt, srt, sbv, ass
     case python
     case markdown
+    case todo
 
     var label: String {
         switch self {
@@ -36,6 +37,7 @@ enum Syntax {
         case .ass: return "ASS Subtitles"
         case .python: return "Python"
         case .markdown: return "Markdown"
+        case .todo: return "Todo List"
         }
     }
 
@@ -57,6 +59,7 @@ enum Syntax {
         "vtt": .webvtt, "webvtt": .webvtt, "srt": .srt, "sbv": .sbv, "ass": .ass, "ssa": .ass,
         "py": .python, "pyw": .python, "pyi": .python,
         "md": .markdown, "markdown": .markdown, "mdown": .markdown, "mkd": .markdown, "mdx": .markdown,
+        "todo": .todo,
     ]
 
     /// Every extension that has a highlighter (all open as plain text).
@@ -115,6 +118,7 @@ enum Syntax {
         case .ass: "ass"
         case .python: "py"
         case .markdown: "md"
+        case .todo: "todo"
         }
     }
 
@@ -128,6 +132,7 @@ enum Syntax {
         if head.hasPrefix("#EXTM3U") { return .m3u8 }
         if head.hasPrefix("WEBVTT") { return .webvtt }
         if head.hasPrefix("[Script Info]") { return .ass }
+        if TodoList.starts(head) { return .todo }
         if head.hasPrefix("<") {
             let low = head.lowercased()
             if low.contains("<vmap") || low.contains(":vmap ") { return .vmap }

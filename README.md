@@ -36,7 +36,7 @@ SCTE-35 and subtitles are explained, checked, linked and previewed as you edit t
   way.
 - **New documents** (⌘N, ⌘T) start empty, as plain text. Until saved they follow what you type or
   paste: `{` or `[` makes JSON (validated, saved as typed, with the indentation you use), a `#!` line,
-  `<svg`, `WEBVTT`, a diff and so on pick that language. Minified JSON pasted into an empty new document (or over
+  `<svg`, `WEBVTT`, `- [ ] `, a diff and so on pick that language. Minified JSON pasted into an empty new document (or over
   all of it) is pretty-printed with 2 spaces, and saves that way. Save suggests a matching extension (`.json`,
   `.sh`, `.svg`… or `.txt`), and the name you save under settles the language.
 - **Shell scripts**: `.sh`, `.bash`, `.zsh` and files starting with a shell `#!` line open as
@@ -56,6 +56,13 @@ SCTE-35 and subtitles are explained, checked, linked and previewed as you edit t
     fenced code blocks that name their language (```` ```js ````, ```` ```python ````…) are coloured as that language
 
   The status bar names the language. Files over a million characters open uncoloured.
+- **Todo lists** (`.todo`): markdown todo lists open as a checklist. Click a box to check it, click the
+  text to edit it; Return adds an item, Tab and ⇧Tab nest it, ⌘Return checks it, × deletes it. Progress
+  shows at the top, and for each heading. What's saved is always the markdown, and a click changes only
+  the character in the box. It's lenient about how items are written (`- [ ] Item`, `-[] Item`,
+  `-[X]Item`, `* [x] Item`, `1. [ ] Item`); headings, notes and links in between show too. Start a new
+  document with `-[] ` or `-[ ] ` and it turns into a checklist as you type. View › Show as Checklist
+  (⇧⌘L) switches to the markdown and back, and shows a `.md` file as a checklist.
 - **Search** (⌘F): searches the text case-insensitively. Matches inside folds are revealed. ⌘G / ⇧⌘G or Return / ⇧Return step through them; the search
   field shows where you are ("3 of 12").
 - **Find and Replace** (⇧⌘F): a bar under the toolbar with Find and Replace fields. A selection
@@ -283,7 +290,7 @@ Developer commands, all run on the same binary:
 .build/release/BraceBox --hlsplay a.m3u8 [--seconds n] [--seek t] [--text name] [--rate r]  # the HLS preview (AVPlayer), offscreen
 .build/release/BraceBox --thumbs a.m3u8|mpd [--out dir]  # the thumbnails: their source, and each decoded (PNGs into dir)
 .build/release/BraceBox --templates dir/            # writes the New from Template documents
-.build/release/BraceBox --snapshot a.json out.png [--inspector|--noinspector] [--line n] [--tool segment|align] [--iscroll dy] [--width w] [--height h] [--dark] [--fold] [--search q] [--regex] [--replace r] [--foldline n] [--scroll dy] [--special] [--changes [--savediff]] [--diff b.json] [--theme id] [--font family] [--size n] [--settings [themes|about] [--custom]]
+.build/release/BraceBox --snapshot a.json out.png [--inspector|--noinspector] [--line n] [--tool segment|align] [--iscroll dy] [--width w] [--height h] [--dark] [--fold] [--search q] [--regex] [--replace r] [--foldline n] [--scroll dy] [--special] [--edititem n] [--check n,… [--after s]] [--markdown] [--changes [--savediff]] [--diff b.json] [--theme id] [--font family] [--size n] [--settings [themes|about] [--custom]]
 ```
 
 © 2026 OK, nice! · Low drama, high five.
