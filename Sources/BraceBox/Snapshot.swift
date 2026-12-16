@@ -134,7 +134,13 @@ enum Snapshot {
             for n in lines { wc.checklist.toggle(n - 1) }
             RunLoop.main.run(until: Date().addingTimeInterval(Double(value("--after") ?? "") ?? 0))
         }
-        if args.contains("--markdown") { wc.toggleChecklist(nil) }
+        if args.contains("--markdown") { wc.toggleRendered(nil) }
+        // --cell row,column[,row,column]: that cell of a table selected (or a range); --editcell row,column: being edited.
+        if let c = value("--cell")?.split(separator: ",").compactMap({ Int($0) }), c.count >= 2 {
+            wc.table.select(.init(row: c[0], column: c[1]))
+            if c.count >= 4 { wc.table.select(.init(row: c[2], column: c[3]), extend: true) }
+        }
+        if let c = value("--editcell")?.split(separator: ",").compactMap({ Int($0) }), c.count == 2 { wc.table.edit(.init(row: c[0], column: c[1])) }
         // --tool segment (the segment at --line) or --tool align: runs it and waits for the result.
         if let tool = value("--tool") {
             if tool == "align" { wc.stream.checkAlignment() } else { wc.stream.inspectSegmentAtCursor() }
@@ -162,7 +168,7 @@ enum Snapshot {
         }
         w.contentView?.layoutSubtreeIfNeeded()
         if let dy = value("--scroll").flatMap(Double.init) {
-            let sv = wc.showsChecklist ? wc.checklistScroll : wc.textScroll.isHidden ? (wc.tree.enclosingScrollView ?? wc.textScroll) : wc.textScroll
+            let sv = wc.showsTable ? wc.table.scroll : wc.showsChecklist ? wc.checklistScroll : wc.textScroll.isHidden ? (wc.tree.enclosingScrollView ?? wc.textScroll) : wc.textScroll
             let clip = sv.contentView
             clip.scroll(to: NSPoint(x: clip.bounds.minX, y: clip.bounds.minY + dy))
             sv.reflectScrolledClipView(clip)
@@ -185,6 +191,23 @@ enum Snapshot {
         guard let view = w.contentView?.superview ?? w.contentView,
               let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return 1 }
         view.cacheDisplay(in: view.bounds, to: rep)
+        // Web views draw in a process of their own: ask them for a picture.
+        var pictures: [(NSView, NSImage)] = []
+        func ask(_ v: NSView) {
+            if v.isHidden { return }
+            if let web = v as? PreviewWeb {
+                let until = Date().addingTimeInterval(8)
+                while web.isLoading, Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+                RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+                var done = false
+                web.takeSnapshot(with: nil) { i, _ in if let i { pictures.append((web, i)) }; done = true }
+                while !done, Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+                return
+            }
+            v.subviews.forEach(ask)
+        }
+        ask(view)
+        if !pictures.isEmpty { view.cacheDisplay(in: view.bounds, to: rep) }
         // Scroll views draw their documents into separate tiles that cacheDisplay skips; paint them in.
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
@@ -213,6 +236,7 @@ enum Snapshot {
             }
         }
         paint(view)
+        for (v, i) in pictures { i.draw(in: view.convert(v.bounds, from: v)) }
         // Views that float over the scroll views (replace bar, error banner) go on top again.
         func overlays(_ v: NSView) {
             if v.isHidden { return }

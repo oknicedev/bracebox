@@ -249,6 +249,11 @@ enum Settings {
         get { UserDefaults.standard.object(forKey: "StreamInspector") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "StreamInspector") }
     }
+    /// Show the preview by itself for SVG and markdown. Follows the last time it was shown or hidden.
+    static var preview: Bool {
+        get { UserDefaults.standard.object(forKey: "Preview") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "Preview") }
+    }
     /// Open documents as tabs of the front window (default) rather than as separate windows.
     static var openInTabs: Bool {
         get { UserDefaults.standard.object(forKey: "OpenInTabs") as? Bool ?? true }

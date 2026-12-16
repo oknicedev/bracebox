@@ -1,7 +1,7 @@
 # BraceBox
 
 **Big files. No big deal.** An OK, nice! text editor for macOS: fast and minimalist. It's native
-Swift and AppKit, with no web views, and opens a 140 MB file in about two seconds. It colours and
+Swift and AppKit (web views only draw the SVG, markdown and DASH previews), and opens a 140 MB file in about two seconds. It colours and
 folds code, markup, configs and subtitles, finds and replaces with regular expressions, compares
 files, and knows JSON especially well: validating, pretty-printing and diffing it by structure.
 It is also a toolbox for video streaming: HLS and DASH manifests, VAST and VMAP ad responses,
@@ -30,7 +30,7 @@ SCTE-35 and subtitles are explained, checked, linked and previewed as you edit t
 - **Go to Line** (⌘L): jump to a line, or `line:column`.
 - **Drag and drop**: drop files anywhere on a window to open them (in tabs); drop a folder to
   browse it in the sidebar; hold ⌥ while dropping a file to compare it with the current one.
-- **Plain text**: `.txt`, `.log`, `.csv` and other text files open as plain text,
+- **Plain text**: `.txt`, `.log` and other text files open as plain text,
   with no JSON checking or formatting. Files with no (or an unknown) extension open as JSON
   when they start with `{` or `[`, otherwise as plain text. View › Plain Text (⌘3) switches either
   way.
@@ -61,8 +61,25 @@ SCTE-35 and subtitles are explained, checked, linked and previewed as you edit t
   shows at the top, and for each heading. What's saved is always the markdown, and a click changes only
   the character in the box. It's lenient about how items are written (`- [ ] Item`, `-[] Item`,
   `-[X]Item`, `* [x] Item`, `1. [ ] Item`); headings, notes and links in between show too. Start a new
-  document with `-[] ` or `-[ ] ` and it turns into a checklist as you type. View › Show as Checklist
-  (⇧⌘L) switches to the markdown and back, and shows a `.md` file as a checklist.
+  document with `-[] ` or `-[ ] ` and it turns into a checklist as you type. The switch in
+  the toolbar (or ⇧⌘L, or ⌘3) shows the markdown as plain text and goes back; ⇧⌘L also shows a `.md` file
+  as a checklist.
+- **Tables** (`.csv`, `.tsv`): shown as a table, with the column names pinned at the top, line numbers at
+  the left and numbers lined up. Click, drag or use the arrows and ⇧ to select (a selection of plain numbers
+  shows its sum); double-click, press Return or just type to edit; ⌘C and ⌘V exchange cells with
+  spreadsheets. Right-click to add or delete rows, or to say whether the first row is a header; drag a
+  column's edge to resize it, double-click it to fit. Commas, semicolons, tabs and bars are told apart, rows
+  can be uneven, and quoted cells can hold line breaks. An edit changes only its cells in the file: quoting,
+  line endings and everything else stay as written, and so does the encoding (a byte-order mark, UTF-16,
+  Windows-1252). The switch in the toolbar (or ⇧⌘L, or ⌘3) shows the plain text, with each column in its
+  own colour, and goes back. Files over 60 million characters open as text.
+- **Previews** (`.svg`, `.md`): shown to the right of the text, updated as you type. ⌘I hides or shows the
+  preview, and the next document does the same. An SVG is fitted to the pane, with its size below: zoom with
+  the buttons, a pinch or ⌘-scroll, and put it on a checkerboard, white or black. While the XML is half typed
+  the last good picture stays, and the line that's wrong is named (click to go there). Markdown is GitHub's:
+  tables, checkboxes, callouts, front matter, coloured code and the image files it refers to, scrolling along
+  with the text. Links open in BraceBox or your browser. Scripts never run, and images on the web load only
+  when you press Load Remote Images.
 - **Search** (⌘F): searches the text case-insensitively. Matches inside folds are revealed. ⌘G / ⇧⌘G or Return / ⇧Return step through them; the search
   field shows where you are ("3 of 12").
 - **Find and Replace** (⇧⌘F): a bar under the toolbar with Find and Replace fields. A selection
@@ -243,7 +260,7 @@ downloads the zipped app, checks its SHA-256, that it is BraceBox at the expecte
 it's signed by the same signer as the running copy, then swaps it in as BraceBox quits and reopens.
 Documents with unsaved changes ask first; cancel, and the update goes in at the next quit instead.
 Apart from that check, BraceBox goes on the network only when you ask it to: Stream › Open URL…,
-opening or playing a remote link, Reload and Follow Live.
+opening or playing a remote link, Reload, Follow Live and, in a markdown preview, Load Remote Images.
 
 **Settings › About** (also **BraceBox › About BraceBox**) shows the version (with a button that copies
 it for bug reports), the update status and links to the website, source code, issues and the
@@ -290,7 +307,7 @@ Developer commands, all run on the same binary:
 .build/release/BraceBox --hlsplay a.m3u8 [--seconds n] [--seek t] [--text name] [--rate r]  # the HLS preview (AVPlayer), offscreen
 .build/release/BraceBox --thumbs a.m3u8|mpd [--out dir]  # the thumbnails: their source, and each decoded (PNGs into dir)
 .build/release/BraceBox --templates dir/            # writes the New from Template documents
-.build/release/BraceBox --snapshot a.json out.png [--inspector|--noinspector] [--line n] [--tool segment|align] [--iscroll dy] [--width w] [--height h] [--dark] [--fold] [--search q] [--regex] [--replace r] [--foldline n] [--scroll dy] [--special] [--edititem n] [--check n,… [--after s]] [--markdown] [--changes [--savediff]] [--diff b.json] [--theme id] [--font family] [--size n] [--settings [themes|about] [--custom]]
+.build/release/BraceBox --snapshot a.json out.png [--inspector|--noinspector] [--line n] [--tool segment|align] [--iscroll dy] [--width w] [--height h] [--dark] [--fold] [--search q] [--regex] [--replace r] [--foldline n] [--scroll dy] [--special] [--edititem n] [--check n,… [--after s]] [--markdown] [--cell row,col[,row,col]] [--editcell row,col] [--changes [--savediff]] [--diff b.json] [--theme id] [--font family] [--size n] [--settings [themes|about] [--custom]]
 ```
 
 © 2026 OK, nice! · Low drama, high five.

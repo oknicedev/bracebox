@@ -14,6 +14,7 @@ enum Syntax {
     case python
     case markdown
     case todo
+    case csv, tsv
 
     var label: String {
         switch self {
@@ -38,6 +39,8 @@ enum Syntax {
         case .python: return "Python"
         case .markdown: return "Markdown"
         case .todo: return "Todo List"
+        case .csv: return "CSV"
+        case .tsv: return "TSV"
         }
     }
 
@@ -60,6 +63,7 @@ enum Syntax {
         "py": .python, "pyw": .python, "pyi": .python,
         "md": .markdown, "markdown": .markdown, "mdown": .markdown, "mkd": .markdown, "mdx": .markdown,
         "todo": .todo,
+        "csv": .csv, "tsv": .tsv, "tab": .tsv,
     ]
 
     /// Every extension that has a highlighter (all open as plain text).
@@ -119,6 +123,8 @@ enum Syntax {
         case .python: "py"
         case .markdown: "md"
         case .todo: "todo"
+        case .csv: "csv"
+        case .tsv: "tsv"
         }
     }
 

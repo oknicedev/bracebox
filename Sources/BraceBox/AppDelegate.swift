@@ -184,8 +184,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Drop a file on a window to open it; hold ⌥ to compare with it.
 
         Todo lists (.todo, or a new document starting with -[ ])
-        ⇧⌘L  checklist / markdown    Return  new item    Tab / ⇧Tab  nest / un-nest    ⌘↩  check the item
+        ⇧⌘L or ⌘3  checklist / markdown    Return  new item    Tab / ⇧Tab  nest / un-nest    ⌘↩  check the item
         Esc, then ↑ ↓  move between items, Space  check, Return  edit, ⌫  delete
+
+        Tables (.csv, .tsv)
+        ⇧⌘L or ⌘3  table / text    Return  edit the cell    Tab / ⇧Tab  next / previous cell    ⌥Return  line break in a cell
+        Arrows, ⇧ and ⌘  move and select    ⌘C / ⌘V  copy and paste cells    ⌫  clear    Right-click  add or delete rows
+
+        SVG and markdown
+        ⌘I  live preview    Pinch or ⌘-scroll  zoom an image
 
         Streaming (playlists, manifests, VAST/VMAP, subtitles)
         ⌘I  Stream Inspector    ⇧⌘O  open a URL    ⌘R  reload    ⌃⌘R  follow live
@@ -352,7 +359,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             item("Hide Sidebar", #selector(DocWindowController.toggleFileSidebar(_:)), "d"),
             .separator(),
             item("Plain Text", #selector(DocWindowController.togglePlainText(_:)), "3"),
-            item("Show as Checklist", #selector(DocWindowController.toggleChecklist(_:)), "l", [.command, .shift]),
+            item("Show as Checklist", #selector(DocWindowController.toggleRendered(_:)), "l", [.command, .shift]),   // or "as Table"
+            item("Show Preview", #selector(DocWindowController.toggleStreamInspector(_:)), "i"),
             item("Wrap Lines", #selector(DocWindowController.toggleWrapLines(_:)), "w", [.command, .control]),
             item("Show Special Characters", #selector(DocWindowController.toggleSpecialCharacters(_:)), "i", [.command, .option]),
             item("Go to Line…", #selector(DocWindowController.goToLine(_:)), "l"),

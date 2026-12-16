@@ -60,6 +60,7 @@ final class StreamSession: NSObject {
     func documentChanged() {
         guard alive else { return }
         if !inspectorShown && isStreaming && Settings.streamInspector { wc.setInspector(shown: true) }
+        if !inspectorShown && previewKind != nil && Settings.preview { wc.setInspector(shown: true) }
         if isStreaming, report == nil, syntax.map({ [.webvtt, .srt, .sbv, .ass, .ttml].contains($0) }) == true,
            inspector.stageCard.videoURL == nil, let v = CaptionStageCard.siblingVideo(for: doc.fileURL) {
             inspector.stageCard.attach(v)
@@ -72,6 +73,7 @@ final class StreamSession: NSObject {
         if following && !applyingRemote {
             stopFollowing(reason: "Following paused: you edited the text")
         }
+        if previewKind != nil, inspectorShown { previewSoon() }
         analyzeSoon()
     }
 
@@ -96,8 +98,61 @@ final class StreamSession: NSObject {
         wc.updateStatus()
     }
 
+    // MARK: Preview
+
+    /// What the right pane previews, for documents that have a look of their own.
+    var previewKind: PreviewPane.Kind? { syntax == .svg ? .svg : syntax == .markdown ? .markdown : nil }
+
+    private var previewWork: DispatchWorkItem?
+
+    private func previewSoon() {
+        previewWork?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.updatePreview() }
+        previewWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: w)
+    }
+
+    private func updatePreview() {
+        previewWork?.cancel()
+        guard alive, inspectorShown, wc.textLoaded, let kind = previewKind else { return }
+        let p = inspector.showPreview(kind, text: tv.string, base: doc.baseURL)
+        defer { editorScrolled() }
+        guard p.onJump == nil else { return }
+        p.onJump = { [weak self] l in self?.jump(toLine: l - 1) }
+        p.onOpen = { [weak self] u in self?.openFromPreview(u) }
+        NotificationCenter.default.addObserver(self, selector: #selector(editorScrolled), name: NSView.boundsDidChangeNotification, object: wc.textScroll.contentView)
+    }
+
+    /// The preview scrolls along with the editor.
+    @objc func editorScrolled() {
+        guard alive, inspector.showsPreview, previewKind == .markdown, wc.textLoaded, !wc.textScroll.isHidden,
+              let lm = tv.layoutManager, let tc = tv.textContainer, lm.numberOfGlyphs > 0 else { return }
+        let clip = wc.textScroll.contentView.bounds, inset = wc.textScroll.contentInsets.top
+        let y = clip.minY + inset - tv.textContainerOrigin.y
+        let g = lm.glyphIndex(for: NSPoint(x: 0, y: max(0, y)), in: tc)
+        let at = lm.characterIndexForGlyph(at: g), line = wc.textRuler.lineIndex(of: at)
+        // How far into the line its top is, counting wrapped lines.
+        let r = (tv.string as NSString).lineRange(for: NSRange(location: at, length: 0))
+        let box = lm.boundingRect(forGlyphRange: lm.glyphRange(forCharacterRange: r, actualCharacterRange: nil), in: tc)
+        let part = box.height > 0 ? min(1, max(0, (y - box.minY) / box.height)) : 0
+        let atEnd = clip.minY > -inset + 1 && clip.maxY >= tv.frame.maxY - 2
+        inspector.preview?.follow(line: Double(line + 1) + Double(part), atEnd: atEnd)
+    }
+
+    /// A link in the preview: text files open here, the web in the browser, others are shown in the Finder.
+    private func openFromPreview(_ u: URL) {
+        guard u.isFileURL else { NSWorkspace.shared.open(u); return }
+        var folder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: u.path, isDirectory: &folder) else { note("No such file: \(u.path)"); NSSound.beep(); return }
+        let ext = u.pathExtension.lowercased()
+        if !folder.boolValue, ext.isEmpty || JSONDocument.plainTextExtensions.contains(ext) || FileNode.looksLikeJSON(u) {
+            NSDocumentController.shared.openDocument(withContentsOf: u, display: true) { _, _, _ in }
+        } else { NSWorkspace.shared.activateFileViewerSelecting([u]) }
+    }
+
     func showReport() {
         guard alive else { return }
+        if previewKind != nil { updatePreview() } else { inspector.hidePreview() }
         guard var r = report else { inspector.show(nil, extra: [], live: nil, liveActive: false); return }
         var extra: [InspectorCard] = []
         if let info = doc.remoteInfo { extra.append(httpCard(info, liveAge: following ? 0 : nil)) }
@@ -735,6 +790,8 @@ final class StreamSession: NSObject {
     func close() {
         work?.cancel()
         noteWork?.cancel()
+        previewWork?.cancel()
+        NotificationCenter.default.removeObserver(self)
         stopFollowing(reason: nil)
         inspector.playerCard.stop()
         inspector.stageCard.detachVideo()

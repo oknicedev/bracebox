@@ -31,6 +31,15 @@ enum CodeHighlighter {
         }
     }
 
+    /// The pieces of a markdown code block in a language named as on its fence.
+    static func fenced(_ ns: NSString, language: String) -> [(NSRange, CodeKind)] {
+        guard let lexer = Lex.fenceLexer(language) else { return [] }
+        let s = CodeText(ns)
+        var out = Tokens()
+        lexer(s, 0..<s.n, &out)
+        return out.items
+    }
+
     static func tokens(_ ns: NSString, syntax: Syntax) -> [(NSRange, CodeKind)] {
         let s = CodeText(ns)
         var out = Tokens()
@@ -54,6 +63,14 @@ enum CodeHighlighter {
                 out.add(l.range.location, l.box.location - 1, .punctuation)
                 out.add(l.box.location - 1, NSMaxRange(l.box) + 1, .keyword)
                 if l.isChecked { out.add(l.content.location, NSMaxRange(l.content), .comment) }
+            }
+        case .csv, .tsv:   // each column in a colour of its own, so they can be told apart
+            let t = DelimitedText(ns), kinds: [CodeKind?] = [nil, .tag, .string, .number, .keyword]
+            for r in 0..<t.rows {
+                for (c, f) in t.fields(r).enumerated() {
+                    if let k = kinds[c % kinds.count] { out.add(f.range.location, NSMaxRange(f.range), k) }
+                    if c > 0 { out.add(f.range.location - 1, f.range.location, .punctuation) }
+                }
             }
         case .shell, .diff: break
         }
