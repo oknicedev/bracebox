@@ -609,6 +609,9 @@ a.eyebrow:hover > span { transform: translateX(3px); }
 .md-out ul { margin: 0 0 8px; padding-left: 20px; } .md-out li.box { list-style: none; margin-left: -20px; }
 .md-out li.box i { display: inline-block; width: 13px; height: 13px; margin-right: 8px; border-radius: 4px; vertical-align: -2px; box-shadow: inset 0 0 0 1.5px var(--ink-3); } .md-out li.box i.on { background: var(--teal); box-shadow: none; }
 .md-out blockquote { margin: 0 0 8px; padding: 6px 12px; border-left: 3px solid var(--amber); border-radius: 0 8px 8px 0; background: rgba(255,182,39,.1); color: var(--ink); }
+.md-out math { font-family: "STIX Two Math", "Cambria Math", math; font-size: 1.12em; color: var(--ink); } .md-out .eq { margin: 2px 0 10px; overflow-x: auto; overflow-y: hidden; } .md-out .bad { color: var(--pink-2); }
+.md-out sup { line-height: 0; } .md-out sup a, .md-out .notes a { color: var(--teal-2); text-decoration: none; font-weight: 650; padding: 0 2px; }
+.md-out .notes { margin: 10px 0 0; padding: 8px 0 0 20px; border-top: 1px solid var(--line); font-size: 12.5px; }
 .svg-out { display: flex; flex-direction: column; }
 .svg-out .sheet { flex: 1; min-height: 180px; display: grid; place-items: center; background: repeating-conic-gradient(#0B3A33 0 25%, #072D28 0 50%) 0 0 / 18px 18px; }
 .svg-out img { width: 150px; height: 150px; }
@@ -966,7 +969,7 @@ footer .foot-text a { color: var(--ink-2); }
           <span class="cap">What's saved. A click changes only what's in the box.</span><div class="mini td-raw" id="tdRaw"></div></div></div>
       <div class="bx w3 reveal"><h3>Tables, not comma soup <span class="ext">.csv .tsv</span></h3><p>Edit cells in place, swap them with your spreadsheet by copy and paste, and select numbers to see their sum. Changing a cell changes only that cell: quoting, line endings and encoding stay as they were. The plain text is one click away.</p>
         <div class="vis"><div class="seg" id="csvSeg" role="group" aria-label="Show the CSV as"><button type="button" aria-pressed="true">Table</button><button type="button" aria-pressed="false">Text</button></div><div class="docbox csv" id="csvBox"></div></div></div>
-      <div class="bx w3 reveal"><h3>Markdown, as it'll look <span class="ext">.md</span></h3><p>The preview sits beside the text and scrolls along with it: tables, checkboxes, callouts, front matter and your local images. Images on the web load only when you say so.</p>
+      <div class="bx w3 reveal"><h3>Markdown, as it'll look <span class="ext">.md</span></h3><p>The preview sits beside the text and scrolls along with it: tables, checkboxes, callouts, footnotes, front matter and your local images. Put LaTeX between <code>$</code> signs and it becomes math. Images on the web load only when you say so.</p>
         <div class="vis live"><div class="docbox"><textarea id="mdIn" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Markdown to preview"></textarea></div><div class="docbox md-out" id="mdOut" tabindex="0" role="region" aria-label="Markdown preview"></div></div></div>
       <div class="bx w3 reveal"><h3>Vector images, live <span class="ext">.svg</span></h3><p>An SVG is drawn as you type it. Zoom in, or put it on a checkerboard, white or black. Break it, and BraceBox names the line and keeps the last good picture up.</p>
         <div class="vis live"><div class="docbox"><textarea id="svgIn" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="SVG to preview"></textarea></div><div class="docbox svg-out"><div class="sheet"><img id="svgImg" alt="The SVG from the text beside it, drawn"></div><small id="svgMsg" aria-live="polite"></small></div></div></div>
@@ -1053,7 +1056,7 @@ footer .foot-text a { color: var(--ink-2); }
     <div class="faq">
       <details class="reveal"><summary>Is it really free?</summary><p>Yes. No trial, no subscription, no account. BraceBox is open source under the MIT license.</p></details>
       <details class="reveal"><summary>How big a file can it open?</summary><p>It's measured with a 142 MB JSON file of 6.6 million lines, which opens in about two seconds including app launch. Files over a million characters open uncoloured, so scrolling stays smooth. Turn Wrap Lines off (⌃⌘W) for files with enormously long lines.</p></details>
-      <details class="reveal"><summary>Is it only for JSON?</summary><p>No. It's a text editor for any text file: JavaScript, TypeScript, HTML, CSS, XML, SVG, YAML, Python, shell scripts, Markdown, subtitles, HLS and DASH playlists, VAST ads, diffs, logs, CSVs. JSON gets extra tricks (validation, pretty-printing, structural diff), and so do streaming files: the Stream Inspector checks and explains them as you type. Todo lists open as checklists, CSV and TSV files as tables, and Markdown and SVG get a live preview.</p></details>
+      <details class="reveal"><summary>Is it only for JSON?</summary><p>No. It's a text editor for any text file: JavaScript, TypeScript, HTML, CSS, XML, SVG, YAML, Python, shell scripts, Markdown, subtitles, HLS and DASH playlists, VAST ads, diffs, logs, CSVs. JSON gets extra tricks (validation, pretty-printing, structural diff), and so do streaming files: the Stream Inspector checks and explains them as you type. Todo lists open as checklists, CSV and TSV files as tables, and Markdown and SVG get a live preview, with footnotes and LaTeX math in Markdown.</p></details>
       <details class="reveal"><summary>Who's the streaming toolbox for?</summary><p>Anyone who ships video: player, packaging, ad-tech and QA people. Open an HLS playlist, a DASH manifest, a VAST or VMAP response, or a subtitle file, and BraceBox checks it, explains every tag and codec, decodes SCTE-35 cues and segments, lines up renditions, and plays the stream as you've edited it. It's a text editor first, so you fix what it finds right there.</p></details>
       <details class="reveal"><summary>Will it reformat my file when I save?</summary><p>Not unless you ask. A file you haven't touched is written back byte for byte, and a minified file is shown pretty-printed but saved minified, edits included. Format › re-indent (2 or 4 spaces, tabs) is there when you want it, and Undo takes it back.</p></details>
       <details class="reveal"><summary>Does it send my files anywhere?</summary><p>No. Everything happens on your Mac, with no account, analytics or tracking. BraceBox checks GitHub for a newer version, and otherwise goes online only when you ask it to: opening a URL, following a link to a remote playlist or segment, Reload or Follow Live, or loading the web images in a Markdown preview. It copies ad tracking beacons for you, and never fires one.</p></details>
@@ -1257,13 +1260,81 @@ function confetti(el, n = 18, braces = false) { const r = el.getBoundingClientRe
   view(0);
 
   // Markdown: a small reader for the page (the app's knows all of GitHub's).
-  const inline = t => esc(t).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\*(.+?)\*/g, "<em>$1</em>");
+  // Math: LaTeX's basics as MathML, which browsers draw themselves.
+  const SYM = { alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ϵ", varepsilon: "ε", zeta: "ζ", eta: "η", theta: "θ", lambda: "λ", mu: "μ", nu: "ν", xi: "ξ", pi: "π", rho: "ρ", sigma: "σ", tau: "τ", phi: "ϕ", varphi: "φ", chi: "χ", psi: "ψ", omega: "ω", infty: "∞", partial: "∂", nabla: "∇", hbar: "ℏ", ell: "ℓ", emptyset: "∅" };
+  const UP = { Gamma: "Γ", Delta: "Δ", Theta: "Θ", Lambda: "Λ", Pi: "Π", Sigma: "Σ", Phi: "Φ", Psi: "Ψ", Omega: "Ω" };
+  const OPS = { times: "×", cdot: "⋅", div: "÷", pm: "±", mp: "∓", le: "≤", leq: "≤", ge: "≥", geq: "≥", ne: "≠", neq: "≠", approx: "≈", equiv: "≡", sim: "∼", propto: "∝", to: "→", rightarrow: "→", Rightarrow: "⇒", leftarrow: "←", iff: "⟺", in: "∈", notin: "∉", subset: "⊂", cup: "∪", cap: "∩", forall: "∀", exists: "∃", dots: "…", ldots: "…", cdots: "⋯", mid: "∣" };
+  const BIG = { sum: "∑", prod: "∏", int: "∫", iint: "∬", oint: "∮" }, GAP = { ",": ".17em", ";": ".28em", ":": ".22em", "!": "-.17em", " ": ".28em", quad: "1em", qquad: "2em" };
+  const tex = (src, block) => {
+    const t = src.match(/\\[a-zA-Z]+|\\[^]|\d+(?:\.\d+)?|\s+|[^]/g) || [];
+    let i = 0, limits = false;
+    const skip = () => { while (i < t.length && !t[i].trim()) i++; };
+    const row = end => { let o = ""; while (i < t.length && t[i] !== end) o += item(); i++; return `<mrow>${o}</mrow>`; };
+    const arg = () => { skip(); return i < t.length && t[i] !== "}" ? atom() : "<mrow></mrow>"; };
+    const atom = () => {
+      const c = t[i++];
+      limits = false;
+      if (c === "{") return row("}");
+      if (/^\d/.test(c)) return `<mn>${c}</mn>`;
+      if (/^[a-zA-Z]$/.test(c)) return `<mi>${c}</mi>`;
+      if (c[0] !== "\\" || c.length < 2) return `<mo stretchy="false">${esc({ "-": "−", "*": "∗", "'": "′" }[c] || c)}</mo>`;
+      const n = c.slice(1), has = o => Object.hasOwn(o, n);
+      if (n === "frac") { const a = arg(); return `<mfrac>${a}${arg()}</mfrac>`; }
+      if (n === "sqrt") return `<msqrt>${arg()}</msqrt>`;
+      if (n === "text" || n === "mathrm") { let s = ""; skip(); if (t[i] === "{") { i++; while (i < t.length && t[i] !== "}") s += t[i++]; i++; } return `<mtext>${esc(s).replace(/^ | $/g, "&nbsp;")}</mtext>`; }
+      if (n === "left" || n === "right") { skip(); const d = t[i++] || "."; return d === "." ? "" : `<mo fence="true" stretchy="true" form="${n === "left" ? "prefix" : "postfix"}">${esc(d.replace(/^\\(?=[^])/, ""))}</mo>`; }
+      if (has(BIG)) { const o = `<mo>${BIG[n]}</mo>`; limits = block && !n.includes("int"); return o; }
+      if (has(SYM)) return `<mi>${SYM[n]}</mi>`;
+      if (has(UP)) return `<mi mathvariant="normal">${UP[n]}</mi>`;
+      if (has(OPS)) return `<mo>${OPS[n]}</mo>`;
+      if (has(GAP)) return `<mspace width="${GAP[n]}"/>`;
+      if (/^(sin|cos|tan|log|ln|exp|min|max|lim|det|gcd)$/.test(n)) { limits = block && /^(lim|min|max)$/.test(n); return `<mi>${n}</mi><mspace width=".12em"/>`; }
+      return /^[a-zA-Z]/.test(n) ? `<mtext class="bad">\\${n}</mtext>` : `<mo stretchy="false">${esc(n)}</mo>`;
+    };
+    const item = () => {
+      skip();
+      if (i >= t.length) return "";
+      let base = /^[\^_]$/.test(t[i]) ? "<mrow></mrow>" : atom(), under = limits, sub, sup;
+      for (skip(); /^[\^_]$/.test(t[i] || "") && (t[i] === "^" ? !sup : !sub); skip()) { if (t[i++] === "^") sup = arg(); else sub = arg(); }
+      if (!sub && !sup) return base;
+      const tag = sub && sup ? (under ? "munderover" : "msubsup") : sub ? (under ? "munder" : "msub") : under ? "mover" : "msup";
+      return `<${tag}><mrow>${base}</mrow>${sub || ""}${sup || ""}</${tag}>`;
+    };
+    return `<math${block ? ' display="block"' : ""}>${row()}</math>`;
+  };
   const md = src => {
     let out = "", items = "", para = [];
+    // Footnotes: numbered as they're referred to, and shown at the end.
+    const notes = new Map(), used = [];
+    src = src.replace(/^\[\^([^\]\s]+)\]:[ \t]*(.*)$/gm, (_, id, text) => { notes.set(id.toLowerCase(), text); return ""; });
+    const ref = id => {
+      if (!notes.has(id)) return null;
+      const first = !used.includes(id);
+      if (first) used.push(id);
+      const n = used.indexOf(id) + 1;
+      return `<sup><a href="#mdNote${n}"${first ? ` id="mdRef${n}"` : ""} aria-label="Footnote ${n}">${n}</a></sup>`;
+    };
+    // Code, math and footnotes are set aside first, so what's in them isn't read as markdown.
+    const inline = t => {
+      const kept = [], keep = h => `\uE000${kept.push(h) - 1}\uE001`;
+      t = t.replace(/[\uE000\uE001]/g, "").replace(/`([^`]+)`|\$([^\s$`](?:[^$`]*[^\s$`])?)\$(?!\d)|\[\^([^\]\s]+)\]/g, (all, code, math, id) => {
+        const h = code ? `<code>${esc(code)}</code>` : math ? tex(math, false) : ref(id.toLowerCase());
+        return h === null ? all : keep(h);
+      });
+      return esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\*(.+?)\*/g, "<em>$1</em>").replace(/\uE000(\d+)\uE001/g, (_, n) => kept[n]);
+    };
     const flush = () => { if (para.length) out += `<p>${para.map(inline).join(" ")}</p>`; if (items) out += `<ul>${items}</ul>`; para = []; items = ""; };
-    for (const l of src.split("\n")) {
+    const lines = src.split("\n");
+    for (let at = 0; at < lines.length; at++) {
+      const l = lines[at];
       let m;
-      if (m = /^(#{1,6})\s+(.*)/.exec(l)) { flush(); const h = m[1].length === 1 ? "h4" : "h5"; out += `<${h}>${inline(m[2])}</${h}>`; }
+      if (m = /^\s*\$\$(.*)/.exec(l)) {   // $$ … $$, on one line or several
+        let eq = m[1], end = at;
+        while (!/\$\$\s*$/.test(eq) && ++end < lines.length) eq += "\n" + lines[end];
+        if (end < lines.length) { flush(); out += `<div class="eq">${tex(eq.replace(/\$\$\s*$/, ""), true)}</div>`; at = end; }
+        else para.push(l);   // not closed yet
+      }
+      else if (m = /^(#{1,6})\s+(.*)/.exec(l)) { flush(); const h = m[1].length === 1 ? "h4" : "h5"; out += `<${h}>${inline(m[2])}</${h}>`; }
       else if (m = /^\s*[-*+]\s+\[([ xX])\]\s*(.*)/.exec(l)) { if (para.length) flush(); items += `<li class="box"><i${m[1] === " " ? "" : ' class="on"'}></i>${inline(m[2])}</li>`; }
       else if (m = /^\s*[-*+]\s+(.*)/.exec(l)) { if (para.length) flush(); items += `<li>${inline(m[1])}</li>`; }
       else if (m = /^>\s?(.*)/.exec(l)) { flush(); out += `<blockquote>${inline(m[1])}</blockquote>`; }
@@ -1271,10 +1342,19 @@ function confetti(el, n = 18, braces = false) { const r = el.getBoundingClientRe
       else { if (items) flush(); para.push(l); }
     }
     flush();
-    return out;
+    let list = "";
+    for (let n = 0; n < used.length; n++) list += `<li id="mdNote${n + 1}">${inline(notes.get(used[n]))} <a href="#mdRef${n + 1}" aria-label="Back to the text">↩</a></li>`;
+    return out + (list && `<ol class="notes">${list}</ol>`);
   };
   const mdIn = $("mdIn");
-  mdIn.value = "# Release notes\n\nOpens **big files**, *fast*.\n\n- [x] Fold everything\n- [ ] Rule the world\n\n> No big deal.\n\nPress `⌘I` to hide this.\n";
+  // A footnote's link moves the preview, not the page.
+  $("mdOut").onclick = e => {
+    const a = e.target.closest("a"), to = a && $(a.getAttribute("href").slice(1)), box = $("mdOut");
+    if (!a) return;
+    e.preventDefault();
+    if (to) box.scrollTo({ top: box.scrollTop + to.getBoundingClientRect().top - box.getBoundingClientRect().top - 20, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  };
+  mdIn.value = "# Add it all up\n\nTo sum $1$ to $n$, **don't** add.[^1]\n\n$$\n\\sum_{k=1}^{n} k = \\frac{n(n+1)}{2}\n$$\n\n- [x] Try it with $n = 100$\n- [ ] Tell Gauss\n\n[^1]: He worked it out at school, or so they say.\n";
   (mdIn.oninput = () => { $("mdOut").innerHTML = md(mdIn.value); })();
 
   // SVG: shown as an image, so nothing in it can run or load. Broken text keeps the last good one.
