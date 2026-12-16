@@ -123,6 +123,18 @@ enum Snapshot {
                 if let q = value("--search") { wc.searchFor(q) }
         if let r = value("--replace") { wc.showReplace(nil); wc.replaceField.stringValue = r; wc.updateStatus() }
         if let n = value("--line").flatMap(Int.init) { _ = wc.goTo(line: n); wc.stream.selectionChanged(); wc.updateStatus() }
+        // --edititem n: the checklist with line n being edited; --markdown: the text behind it.
+        if let n = value("--edititem").flatMap(Int.init), n > 0, n <= wc.checklist.list.lines.count {
+            wc.checklist.edit(at: NSMaxRange(wc.checklist.list.lines[n - 1].range))
+        }
+        // --check n[,n…] [--after s]: those lines' boxes clicked, caught s seconds into the animation.
+        if let lines = value("--check")?.split(separator: ",").compactMap({ Int($0) }) {
+            w.setFrameOrigin(NSPoint(x: -20_000, y: 0))
+            w.orderFrontRegardless()
+            for n in lines { wc.checklist.toggle(n - 1) }
+            RunLoop.main.run(until: Date().addingTimeInterval(Double(value("--after") ?? "") ?? 0))
+        }
+        if args.contains("--markdown") { wc.toggleChecklist(nil) }
         // --tool segment (the segment at --line) or --tool align: runs it and waits for the result.
         if let tool = value("--tool") {
             if tool == "align" { wc.stream.checkAlignment() } else { wc.stream.inspectSegmentAtCursor() }
@@ -150,7 +162,7 @@ enum Snapshot {
         }
         w.contentView?.layoutSubtreeIfNeeded()
         if let dy = value("--scroll").flatMap(Double.init) {
-            let sv = wc.textScroll.isHidden ? (wc.tree.enclosingScrollView ?? wc.textScroll) : wc.textScroll
+            let sv = wc.showsChecklist ? wc.checklistScroll : wc.textScroll.isHidden ? (wc.tree.enclosingScrollView ?? wc.textScroll) : wc.textScroll
             let clip = sv.contentView
             clip.scroll(to: NSPoint(x: clip.bounds.minX, y: clip.bounds.minY + dy))
             sv.reflectScrolledClipView(clip)
@@ -241,6 +253,9 @@ enum Snapshot {
 }
 
 extension DocWindowController {
+    /// Test hook: gives the checklist the keyboard, with no line being edited.
+    func focusChecklistForTest() { checklist.focus() }
+
     /// Test hook: runs a search as if typed.
     func searchFor(_ q: String) {
         guard let item = window?.toolbar?.items.compactMap({ $0 as? NSSearchToolbarItem }).first else { return }

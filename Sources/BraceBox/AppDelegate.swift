@@ -183,6 +183,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         ⇧⌘K  compare with a file    ⌥⌘↑ / ⌥⌘↓  previous / next difference
         Drop a file on a window to open it; hold ⌥ to compare with it.
 
+        Todo lists (.todo, or a new document starting with -[ ])
+        ⇧⌘L  checklist / markdown    Return  new item    Tab / ⇧Tab  nest / un-nest    ⌘↩  check the item
+        Esc, then ↑ ↓  move between items, Space  check, Return  edit, ⌫  delete
+
         Streaming (playlists, manifests, VAST/VMAP, subtitles)
         ⌘I  Stream Inspector    ⇧⌘O  open a URL    ⌘R  reload    ⌃⌘R  follow live
         ⌘-click or ⌘↩  open the link (variant, key, ad tag, sidecar); on a segment, inspect it
@@ -348,6 +352,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             item("Hide Sidebar", #selector(DocWindowController.toggleFileSidebar(_:)), "d"),
             .separator(),
             item("Plain Text", #selector(DocWindowController.togglePlainText(_:)), "3"),
+            item("Show as Checklist", #selector(DocWindowController.toggleChecklist(_:)), "l", [.command, .shift]),
             item("Wrap Lines", #selector(DocWindowController.toggleWrapLines(_:)), "w", [.command, .control]),
             item("Show Special Characters", #selector(DocWindowController.toggleSpecialCharacters(_:)), "i", [.command, .option]),
             item("Go to Line…", #selector(DocWindowController.goToLine(_:)), "l"),

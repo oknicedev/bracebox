@@ -36,6 +36,20 @@
 		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
+			<string>Todo List</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Default</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>dev.oknice.bracebox.todo</string>
+			</array>
+			<key>NSDocumentClass</key>
+			<string>JSONDocument</string>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
 			<string>Text or Data</string>
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
@@ -70,6 +84,26 @@
 	<string>public.app-category.developer-tools</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>dev.oknice.bracebox.todo</string>
+			<key>UTTypeDescription</key>
+			<string>Todo List</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.plain-text</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>todo</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
