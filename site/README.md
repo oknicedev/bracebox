@@ -32,8 +32,15 @@ It's a small editor written for the page, not the app: nothing in it leaves the 
 - **huge.json**: written on the spot (1,000,000 lines; about 250,000 on phones), then validated by the same
   scanner. The timings it shows are the browser's, measured while it works.
 - **Diff**: the same two files by structure (key order ignored, arrays aligned) and line by line, as git would.
+- **Streaming** (`master.m3u8`): a slice of the Stream Inspector for HLS (⌘I toggles it). It's checked on
+  every keystroke, with problems in the gutter and underlined, a bitrate ladder with decoded codec strings,
+  renditions and I-frame playlists. The status bar explains the tag, attribute or codec under the cursor.
+  ⌘-click a URI (or ⌘↩, or ↗ in the inspector) to open a variant: every video variant gets the same sample
+  media playlist with one over-long segment, an ad break and a real SCTE-35 `splice_insert` (CRC included),
+  shown as a segment chart, the break planned vs. actual and the cue field by field. The checks and texts
+  follow the app's README; keep them in step when the app's streaming checks change.
 - Drop a file on the window, or paste into a new tab (+), to open your own. Files over ~6 MB or 120,000 lines
   open read-only.
-- "Things to try" lists ten things to do; doing all of them earns the black belt and a Share button.
+- "Things to try" lists twelve things to do; doing all of them earns the black belt and a Share button.
 
 Speed figures on the page come from the README's *Speed* table. Keep them in step if that changes.
