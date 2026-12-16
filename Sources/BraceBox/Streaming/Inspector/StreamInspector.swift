@@ -228,7 +228,24 @@ final class StreamInspector: NSView {
     let content = InspectorContent()
     private let bg = TintView(color: .clear)
     private(set) var cards: [InspectorCard] = []
-    let playerCard = PlayerCard()
+    /// The HLS player, the caption stage and the thumbnails: each made when a document first needs
+    /// it (a system video player takes a few MB, whether it plays or not).
+    private(set) var playerIfMade: PlayerCard?
+    var playerCard: PlayerCard { playerIfMade ?? made(PlayerCard()) { playerIfMade = $0; onMakePlayer?($0) } }
+    private(set) var stageIfMade: CaptionStageCard?
+    var stageCard: CaptionStageCard { stageIfMade ?? made(CaptionStageCard()) { stageIfMade = $0; onMakeStage?($0) } }
+    private(set) var thumbsIfMade: ThumbnailsCard?
+    /// Kept while the document is re-analysed, so decoding isn't redone.
+    var thumbsCard: ThumbnailsCard { thumbsIfMade ?? made(ThumbnailsCard()) { thumbsIfMade = $0 } }
+    var onMakePlayer: ((PlayerCard) -> Void)?
+    var onMakeStage: ((CaptionStageCard) -> Void)?
+
+    private func made<C: InspectorCard>(_ c: C, _ keep: (C) -> Void) -> C {
+        c.inspector = self
+        keep(c)
+        return c
+    }
+
     /// The inline DASH player (a web view), made the first time a DASH manifest is shown.
     private var dashCardIfMade: DASHPlayerCard?
     var dashCard: DASHPlayerCard {
@@ -238,9 +255,6 @@ final class StreamInspector: NSView {
         dashCardIfMade = d
         return d
     }
-    let stageCard = CaptionStageCard()
-    /// Thumbnails and trick play: kept while the document is re-analysed, so decoding isn't redone.
-    let thumbsCard = ThumbnailsCard()
     private var header: HeaderCard?
     private let empty = NSStackView()
     var cursorLine: Int? { didSet { if cursorLine != oldValue { (toolCards + cards).forEach { $0.needsDisplay = true } } } }
@@ -272,8 +286,6 @@ final class StreamInspector: NSView {
         scroll.contentView.postsFrameChangedNotifications = true
         addSubview(scroll)
         NotificationCenter.default.addObserver(self, selector: #selector(clipResized), name: NSView.frameDidChangeNotification, object: scroll.contentView)
-        playerCard.inspector = self
-        stageCard.inspector = self
         buildEmpty()
         applyTheme()
     }
@@ -302,7 +314,7 @@ final class StreamInspector: NSView {
         bg.color = t.isTranslucent ? .clear : t.background
         appearance = t.appearance.flatMap(NSAppearance.init(named:))
         (toolCards + cards).forEach { $0.needsDisplay = true }
-        stageCard.refresh()
+        stageIfMade?.refresh()
         preview?.applyTheme()
     }
 
@@ -337,8 +349,12 @@ final class StreamInspector: NSView {
     func hidePreview() {
         guard previewing else { return }
         previewing = false
+        preview?.sleep()
         syncPreview()
     }
+
+    /// Something here plays, so the window has to stay as it is.
+    var isPlaying: Bool { playerIfMade?.player != nil || stageIfMade?.playing == true || dashCardIfMade?.playing == true }
 
     /// A tool's result is shown over the preview until it's dismissed.
     private func syncPreview() {
@@ -349,14 +365,14 @@ final class StreamInspector: NSView {
     /// Shows a report (nil: the empty state). `extra` cards (the HTTP response) go after the problems.
     func show(_ report: StreamReport?, extra: [InspectorCard], live: String?, liveActive: Bool) {
         self.report = report
-        for c in cards where c !== playerCard && c !== stageCard && c !== dashCardIfMade && c !== thumbsCard { c.removeFromSuperview() }
+        for c in cards where c !== playerIfMade && c !== stageIfMade && c !== dashCardIfMade && c !== thumbsIfMade { c.removeFromSuperview() }
         cards = []
         empty.removeFromSuperview()
         guard let r = report else {
-            playerCard.removeFromSuperview()
-            stageCard.removeFromSuperview()
+            playerIfMade?.removeFromSuperview()
+            stageIfMade?.removeFromSuperview()
             if let d = dashCardIfMade, d.superview != nil { d.stop(); d.removeFromSuperview() }
-            thumbsCard.removeFromSuperview()
+            thumbsIfMade?.removeFromSuperview()
             if toolCards.isEmpty { content.addSubview(empty) }
             relayout()
             return
@@ -382,10 +398,10 @@ final class StreamInspector: NSView {
             if !placedExtra, case .facts = card { cards += extra; placedExtra = true }
         }
         if !placedExtra { cards += extra }
-        if !r.cards.contains(where: { if case .player = $0 { return true }; return false }) { playerCard.removeFromSuperview() }
-        if !r.cards.contains(where: { if case .stage = $0 { return true }; return false }) { stageCard.removeFromSuperview() }
+        if !r.cards.contains(where: { if case .player = $0 { return true }; return false }) { playerIfMade?.removeFromSuperview() }
+        if !r.cards.contains(where: { if case .stage = $0 { return true }; return false }) { stageIfMade?.removeFromSuperview() }
         if let d = dashCardIfMade, !cards.contains(where: { $0 === d }), d.superview != nil { d.stop(); d.removeFromSuperview() }
-        if !cards.contains(where: { $0 === thumbsCard }) { thumbsCard.removeFromSuperview() }
+        if !cards.contains(where: { $0 === thumbsIfMade }) { thumbsIfMade?.removeFromSuperview() }
         for c in cards {
             c.inspector = self
             if c.superview !== content { content.addSubview(c) }

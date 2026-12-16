@@ -40,11 +40,15 @@ final class StreamSession: NSObject {
             self?.note("Copied “\(s.count > 60 ? String(s.prefix(60)) + "…" : s)”")
         }
         inspector.resolve = { [weak self] r in StreamKit.resolve(r, base: self?.doc.baseURL)?.absoluteString }
-        inspector.playerCard.onPlayDocument = { [weak self] in self?.playDocument() }
-        inspector.playerCard.onVariant = { [weak self] uri in
-            self?.inspector.playingVariant = uri.flatMap { LocalServer.shared.file(forServed: $0)?.absoluteString } ?? uri
+        inspector.onMakePlayer = { [weak self] card in
+            card.onPlayDocument = { [weak self] in self?.playDocument() }
+            card.onVariant = { [weak self] uri in
+                self?.inspector.playingVariant = uri.flatMap { LocalServer.shared.file(forServed: $0)?.absoluteString } ?? uri
+            }
         }
-        inspector.stageCard.onCue = { [weak self] cue, fromPlayback in self?.cueChosen(cue, fromPlayback: fromPlayback) }
+        inspector.onMakeStage = { [weak self] card in
+            card.onCue = { [weak self] cue, fromPlayback in self?.cueChosen(cue, fromPlayback: fromPlayback) }
+        }
     }
 
     var doc: JSONDocument { wc.doc }
@@ -114,7 +118,7 @@ final class StreamSession: NSObject {
 
     private func updatePreview() {
         previewWork?.cancel()
-        guard alive, inspectorShown, wc.textLoaded, let kind = previewKind else { return }
+        guard alive, inspectorShown, !wc.asleep, wc.textLoaded, let kind = previewKind else { return }
         let p = inspector.showPreview(kind, text: tv.string, base: doc.baseURL)
         defer { editorScrolled() }
         guard p.onJump == nil else { return }
@@ -205,8 +209,8 @@ final class StreamSession: NSObject {
             guard plan.periods.contains(where: { $0.adaptations.contains { $0.kind == .video || $0.contentType == "image" } }) else { return nil }
             let items = ThumbnailSources.dash(plan)?.items ?? []
             key = (base?.absoluteString ?? "") + "|" + items.prefix(400).map { $0.url.absoluteString + ($0.range.map { "\($0)" } ?? "") }.joined(separator: ",")
-            load = {
-                var p = plan
+            load = {   // works the plan out again: kept, its addresses take several MB per manifest
+                var p = DASHPlan.build(text, base: base)
                 await p.resolveIndexes()
                 return ThumbnailSources.dash(p)
             }
@@ -227,7 +231,7 @@ final class StreamSession: NSObject {
         card.currentTime = { [weak self] in
             guard let self else { return nil }
             if dash { return self.inspector.dashCard.playing ? self.inspector.dashCard.time : nil }
-            guard let p = self.inspector.playerCard.player, p.currentItem != nil else { return nil }
+            guard let p = self.inspector.playerIfMade?.player, p.currentItem != nil else { return nil }
             let t = p.currentTime().seconds
             return t.isFinite ? t : nil
         }
@@ -238,14 +242,14 @@ final class StreamSession: NSObject {
                 self.inspector.dashCard.seek(t)
                 return true
             }
-            guard let p = self.inspector.playerCard.player else { return false }
+            guard let p = self.inspector.playerIfMade?.player else { return false }
             p.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
             return true
         }
         card.onRate = { [weak self] r in
             guard let self else { return }
             if dash { if self.inspector.dashCard.playing { self.inspector.dashCard.trick(r) } }
-            else { self.inspector.playerCard.player?.rate = r }
+            else { self.inspector.playerIfMade?.player?.rate = r }
         }
         card.rateInfo = { [weak self] in
             guard let self else { return nil }
@@ -253,7 +257,7 @@ final class StreamSession: NSObject {
                 guard self.inspector.dashCard.playing else { return nil }
                 return (Float(self.inspector.dashCard.rate), "The inline player fast-forwards by playback rate (it fetches every segment) and rewinds by stepping back a quarter second at a time.")
             }
-            guard let p = self.inspector.playerCard.player, let item = p.currentItem else { return nil }
+            guard let p = self.inspector.playerIfMade?.player, let item = p.currentItem else { return nil }
             func yes(_ b: Bool) -> String { b ? "✓" : "✗" }
             return (p.rate, "AVPlayer: fast-forward \(yes(item.canPlayFastForward)) · rewind \(yes(item.canPlayFastReverse)) · reverse \(yes(item.canPlayReverse)). Above 2× and in reverse it plays the I-frame playlist.")
         }
@@ -793,8 +797,8 @@ final class StreamSession: NSObject {
         previewWork?.cancel()
         NotificationCenter.default.removeObserver(self)
         stopFollowing(reason: nil)
-        inspector.playerCard.stop()
-        inspector.stageCard.detachVideo()
+        inspector.playerIfMade?.stop()
+        inspector.stageIfMade?.detachVideo()
         if inspector.cards.contains(where: { $0 is DASHPlayerCard }) { inspector.dashCard.stop() }
     }
 }

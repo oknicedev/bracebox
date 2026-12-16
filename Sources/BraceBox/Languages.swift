@@ -1107,7 +1107,7 @@ extension Lex {
                 }
                 if close > k + 1 {
                     let body = ls[k + 1].0..<ls[close - 1].1
-                    if let lexer { lexer(t, body, &out) } else { out.add(body.lowerBound, body.upperBound, .string) }
+                    if t.string(ls0, le).lowercased() == "math" { tex(t, body.lowerBound, body.upperBound, &out) } else if let lexer { lexer(t, body, &out) } else { out.add(body.lowerBound, body.upperBound, .string) }
                 }
                 if close < ls.count { out.add(ls[close].0, ls[close].1, .punctuation) }
                 k = close
@@ -1118,6 +1118,32 @@ extension Lex {
                 out.add(p, e, .comment)
                 if !(t.has("-->", at: e - 3) && e - 3 >= p + 4) { inComment = true } else { inline(t, e, l.1, &out) }
                 continue
+            }
+            // Math on lines of its own, between $$ and $$ (up to the next empty line).
+            if t.has("$$", at: p), t[p + 2] != 0x24, !(p + 2..<l.1).contains(where: { t.has("$$", at: $0) }) {
+                var close = k + 1, at = -1
+                while close < ls.count, (ls[close].0..<ls[close].1).contains(where: { !isSpace(t[$0]) }) {
+                    if let q = (ls[close].0..<ls[close].1).first(where: { t.has("$$", at: $0) && t[$0 - 1] != 0x5C }) { at = q; break }
+                    close += 1
+                }
+                if at >= 0 {
+                    out.add(p, p + 2, .punctuation)
+                    tex(t, p + 2, at, &out)
+                    out.add(at, at + 2, .punctuation)
+                    inline(t, at + 2, ls[close].1, &out)
+                    k = close
+                    continue
+                }
+            }
+            // A footnote's text: [^1]: …
+            if t.has("[^", at: p), ind < 4 {
+                var e = p + 2
+                while e < l.1 && t[e] != 0x5D && !isSpace(t[e]) { e += 1 }
+                if t[e] == 0x5D, t[e + 1] == 0x3A, e > p + 2 {
+                    out.add(p, e + 2, .keyword)
+                    inline(t, e + 2, l.1, &out)
+                    continue
+                }
             }
             // ATX heading: # … ######
             if t[p] == 0x23 {
@@ -1212,6 +1238,29 @@ extension Lex {
 
     /// Markdown inline: `code`, **strong**, *emphasis*, ~~strike~~, [links](url), ![images](src),
     /// <autolinks>, inline tags, \escapes.
+    /// LaTeX math: commands, numbers and the signs that structure it.
+    static func tex(_ t: CodeText, _ a: Int, _ b: Int, _ out: inout Tokens) {
+        var p = a
+        while p < b {
+            let c = t[p]
+            var q = p + 1
+            if c == 0x5C {
+                while q < b, isAlpha(t[q]) { q += 1 }
+                if q == p + 1 { q = min(b, q + 1) }
+                out.add(p, q, .keyword)
+            } else if isDigit(c) {
+                while q < b, isDigit(t[q]) || t[q] == 0x2E && isDigit(t[q + 1]) { q += 1 }
+                out.add(p, q, .number)
+            } else if c == 0x25 {
+                while q < b, t[q] != 0x0A { q += 1 }
+                out.add(p, q, .comment)
+            } else if c == 0x7B || c == 0x7D || c == 0x5E || c == 0x5F || c == 0x26 {
+                out.add(p, q, .punctuation)
+            }
+            p = q
+        }
+    }
+
     static func inline(_ t: CodeText, _ a: Int, _ b: Int, _ out: inout Tokens) {
         var p = a
         /// The index of the closing run of `n` × `ch` after `from`, on this line.
@@ -1245,6 +1294,27 @@ extension Lex {
                 }
                 if found >= 0 { out.add(p, found + n, .string); p = found + n; continue }
                 p += n; continue
+            }
+            if c == 0x24 {   // $math$ and $$math$$, by the preview's rules: not $5 or $10
+                func word(_ u: unichar) -> Bool { isAlpha(u) || isDigit(u) || u >= 0x80 }
+                let n = t[p + 1] == 0x24 ? 2 : 1
+                var q = p + n
+                while q < b, t[q] != 0x24 { q += t[q] == 0x5C ? 2 : 1 }
+                let shut = n == 2 ? q + 1 < b && t[q + 1] == 0x24 && q > p + 2
+                    : q < b && !isSpace(t[p + 1]) && !isSpace(t[q - 1]) && (p == a || !word(t[p - 1])) && (q + 1 >= b || !word(t[q + 1]) && t[q + 1] != 0x24)
+                if shut {
+                    out.add(p, p + n, .punctuation)
+                    tex(t, p + n, q, &out)
+                    out.add(q, q + n, .punctuation)
+                    p = q + n; continue
+                }
+                while p < b, t[p] == 0x24 { p += 1 }
+                continue
+            }
+            if c == 0x5B, t[p + 1] == 0x5E {   // [^1]
+                var q = p + 2
+                while q < b, t[q] != 0x5D, !isSpace(t[q]) { q += 1 }
+                if q < b, t[q] == 0x5D, q > p + 2 { out.add(p, q + 1, .keyword); p = q + 1; continue }
             }
             if c == 0x2A || c == 0x5F || c == 0x7E {   // ** __ * _ ~~
                 var n = 0

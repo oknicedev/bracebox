@@ -268,12 +268,12 @@ enum CLI {
             print(String(format: "  %4.1fs  t=%.2f  ahead=%.1f  %@×%@  rep=%@  net=%.0f kbps  ready=%@  paused=%@", Date().timeIntervalSince(t0), time, s["ahead"] as? Double ?? 0,
                          "\(s["width"] ?? 0)", "\(s["height"] ?? 0)", "\(s["rep"] ?? "-")", (s["throughput"] as? Double ?? 0) / 1000, "\(s["readyState"] ?? "?")", "\(s["paused"] ?? "?")"))
             if let cue = s["cue"] as? String, let key = s["text"] as? String, !key.isEmpty { print("         \(key): \(cue.isEmpty ? "—" : cue.replacingOccurrences(of: "\n", with: " / "))") }
-            if let l = value("--level"), time > 0, Date().timeIntervalSince(t0) < 1.5 { card.web.evaluateJavaScript("level = \(l)") }
+            if let l = value("--level"), time > 0, Date().timeIntervalSince(t0) < 1.5 { card.web?.evaluateJavaScript("level = \(l)") }
             if let m = value("--text"), !textOn, time > 0 { textOn = true; card.selectText(m) }
             if let r = value("--rate").flatMap(Float.init), !rated, time > 1 { rated = true; card.trick(r); print("  rate \(r)") }
             if let t = value("--seek").flatMap(Double.init), !seeked, time > 1 {
                 seeked = true
-                card.web.evaluateJavaScript("v.currentTime = \(t)")
+                card.web?.evaluateJavaScript("v.currentTime = \(t)")
                 print("  seek to \(t)")
             }
         }

@@ -989,6 +989,30 @@ enum SelfTest {
             let pics = "![a](https://x.test/a.png) ![b](b.png)\n\n<img alt=\"c\" src=\"https://x.test/c.png\">\n"
             check(html(pics).remoteImages == 2 && !html(pics).html.contains("x.test/c") && !html(pics).html.contains("<img src=\"https") && html(pics).html.contains("bbfile://disk/tmp/docs/b.png")
                   && html(pics, true).html.components(separatedBy: "=\"https://x.test").count == 3, "preview: images on the web wait until asked for (\(html(pics).html.debugDescription))")
+            let notes = html("A[^b] b[^1] c[^B] d[^no].\n\n[^1]: One, see[^deep].\n[^b]: Two\n  goes on.\n\n    And more.\n\n[^unused]: Never\n[^deep]: Deep `[^1]`\n\nEnd `[^1]`\n").html
+            check(notes.contains("id=\"fnref-1\">1</a>") && notes.contains("id=\"fnref-2\">2</a>") && notes.contains("id=\"fnref-1-2\">1</a>") && notes.contains("d[^no]."), "footnotes: numbered as they're referred to; unknown ones stay text (\(notes.debugDescription))")
+            check(notes.components(separatedBy: "<li id=\"fn-").count == 4 && notes.contains("<li id=\"fn-1\"><p data-l=\"4\">Two\ngoes on.</p>") && notes.contains("<p data-l=\"7\">And more. <a class=\"back\" href=\"#fnref-1\"") && notes.contains("href=\"#fnref-1-2\"")
+                  && notes.contains("<li id=\"fn-3\"><p data-l=\"10\">Deep <code>[^1]</code>") && !notes.contains("Never"), "footnotes: …and collected at the end, with their own paragraphs, lines and ways back")
+            check(notes.contains("<p data-l=\"12\">End <code>[^1]</code></p>"), "footnotes: …leaving code and the lines after them alone")
+            func inline(_ s: String) -> String { html(s + "\n").html }
+            check(inline("$x^2$").contains("<math><msup><mi>x</mi><mn>2</mn></msup></math>"), "math: inline (\(inline("$x^2$")))")
+            check(["costs $5 or $10", "$ x $", "\\$x\\$", "`$x$`", "$HOME/$USER", "a$b$c", "[a](b$c$d)", "https://a.test/$x$"].allSatisfy { !inline($0).contains("<math") }, "math: prices, code, variables and links aren't math")
+            check(inline("> $$\n> a_b\n> $$").contains("<math display=\"block\"><msub>") && inline("```math\n\\frac{1}{2}\n```").contains("<mfrac>") && inline("$a*b$ and $c*d$").contains("<math><mi>a</mi><mo>∗</mo>") && inline("$`a_b`$").contains("<msub>"), "math: in blocks, quotes and fences, and its signs aren't markdown's")
+            check(html("# $a$\n\n$$\na\n\\\\\nb\n$$\n\nEnd\n").html.contains("<p data-l=\"9\">End"), "math: …and later lines keep their numbers")
+            let fine = ["\\frac12", "\\sqrt[3]{x}", "\\sum_{i=0}^n i", "\\left( \\frac{a}{b} \\right]", "\\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}", "\\begin{cases} 1 & \\text{if $x$} \\end{cases}", "f''(x)", "\\mathbb{R}", "{a \\over b}", "x % note"]
+            check(fine.allSatisfy { TeX.problem($0) == nil && !TeX.html($0, display: true).contains("unknown") }, "math: reads \(fine.filter { TeX.problem($0) != nil || TeX.html($0, display: true).contains("unknown") })")
+            let wrong = ["\\frac{1}{", "a_1_2", "\\left( x", "x & y", "}", "\\begin{matrix} 1", "\\begin{matrix} 1 \\end{cases}", "\\", "x^", String(repeating: "{", count: 5000)]
+            check(wrong.allSatisfy { TeX.problem($0) != nil }, "math: says what's wrong with \(wrong.filter { TeX.problem($0) == nil })")
+            check(TeX.html("\\foo x", display: false).contains("class=\"unknown\"") && !TeX.html("\\text{<script>} \\textcolor{red;background:url(y)}{z} \\tag{<b>}", display: true).contains("<script") && !TeX.html("\\textcolor{red;background:url(y)}{z}", display: true).contains("url("), "math: nothing gets through it but math")
+            let many = String(repeating: "$a$ ", count: 20_000), t0 = Date()
+            _ = html(many)
+            check(Date().timeIntervalSince(t0) < 4, "math: 20,000 of them don't take long (\(Date().timeIntervalSince(t0)) s)")
+            do {
+                let src = "a $x_1 + y_2$ *b* $5 [^1]\n\n$$\n\\alpha_i * 2 * 3\n$$\n\n[^1]: note *x*\n", ns = src as NSString
+                let found = CodeHighlighter.tokens(ns, syntax: .markdown).map { (ns.substring(with: $0.0), $0.1) }
+                check(found.contains { $0 == ("\\alpha", .keyword) } && found.contains { $0 == ("[^1]", .keyword) } && found.contains { $0 == ("[^1]:", .keyword) } && found.filter { $0.0 == "$$" }.count == 2
+                      && !found.contains { $0.0.contains("2 *") || $0.0.contains("_1 +") }, "math and footnotes: coloured in the text (\(found))")
+            }
             let good = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 20 10\" width=\"1in\">\n<g>\n<rect width=\"20\" height=\"10\" fill=\"red\"/>\n</g>\n</svg>\n"
             check(SVGSource(good).size == NSSize(width: 96, height: 48) && SVGSource(good).problem == nil, "preview: an SVG's size from its width and viewBox")
             check(SVGSource(good.replacingOccurrences(of: "</g>", with: "</h>")).problem?.line == 4 && SVGSource("<html/>").problem != nil && SVGSource("").problem != nil, "preview: says which line of an SVG is wrong (\(SVGSource(good.replacingOccurrences(of: "</g>", with: "</h>")).problem?.text ?? "-"))")
@@ -1015,7 +1039,7 @@ enum SelfTest {
             }
             func page(_ wc: DocWindowController, _ js: String) -> String {
                 var out: String?
-                wc.stream.inspector.preview?.web.callAsyncJavaScript("return String(\(js))", arguments: [:], in: nil, in: .defaultClient) { r in
+                wc.stream.inspector.preview?.web?.callAsyncJavaScript("return String(\(js))", arguments: [:], in: nil, in: .defaultClient) { r in
                     if case .success(let v) = r { out = v as? String ?? "" } else { out = "error" }
                 }
                 _ = until { out != nil }
@@ -1038,6 +1062,10 @@ enum SelfTest {
             let (md, mwc) = opened(long, "a.md")
             check(until { page(mwc, "document.querySelectorAll('p').length") == "301" }, "preview: markdown opens with its preview")
             check(until { page(mwc, "document.querySelector('img').naturalWidth") == "96" }, "preview: …with the images beside it")
+            mwc.sleep()
+            check(mwc.asleep && mwc.stream.inspector.preview?.web == nil, "memory: a window out of sight lets its preview's web view go")
+            mwc.wake()
+            check(!mwc.asleep && until { page(mwc, "document.querySelectorAll('p').length") == "301" }, "memory: …and has it back when it's looked at")
             _ = page(mwc, "document.querySelectorAll('p')[200].id = 'mark'")
             type(mwc, "New line\n\n", at: 7)
             check(until { page(mwc, "document.querySelectorAll('p').length") == "302" } && page(mwc, "document.querySelectorAll('p')[201].id + document.querySelectorAll('p')[201].dataset.l") == "mark405", "preview: an edit replaces only its block, and the rest keep their lines (\(page(mwc, "document.querySelectorAll('p')[201].id + document.querySelectorAll('p')[201].dataset.l")))")
@@ -1078,6 +1106,24 @@ enum SelfTest {
                 wc.togglePlainText(nil)
                 check(wc.rendered != nil && c?.selectedSegment == 0, "switch: …and ⌘3 goes back, keeping it in step")
                 d.close()
+            }
+            do {
+                let (d, wc) = opened("<?xml version=\"1.0\"?>\n<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\"><Period/></MPD>\n", "a.mpd")
+                check(wc.stream.inspector.dashCard.web == nil && wc.stream.inspector.playerIfMade == nil, "memory: no player until something plays")
+                d.close()
+                weak var gone: NSView?
+                autoreleasepool {
+                    let (d, wc) = opened("# Hi\n", "gone.md")
+                    gone = wc.textView
+                    wc.window!.orderOut(nil)
+                    d.close()
+                }
+                _ = until {
+                    NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0)!, atStart: false)
+                    autoreleasepool { if let e = NSApp.nextEvent(matching: .any, until: Date(), inMode: .default, dequeue: true) { NSApp.sendEvent(e) } }
+                    return gone == nil
+                }
+                check(gone == nil, "memory: a closed window is gone, its views too")
             }
             let (jd, jwc) = opened("{\"a\": 1}", "a.json")
             check(jwc.renderedControl?.isEnabled != true, "switch: not for JSON")
@@ -1512,6 +1558,10 @@ enum SelfTest {
                 let inside = rep.colorAt(x: Int(20 * scale), y: Int(20 * scale))?.redComponent ?? 0   // the view's middle
                 let outside = rep.colorAt(x: Int(3 * scale), y: Int(3 * scale))?.alphaComponent ?? 1    // a corner outside it
                 check(inside > 0.9 && outside < 0.01, "tint views fill only their own bounds, whatever rect they're asked to draw")
+                tvw.wantsLayer = true
+                tvw.updateLayer()
+                let shown = tvw.layer?.backgroundColor.flatMap { NSColor(cgColor: $0)?.usingColorSpace(.deviceRGB) }
+                check(tvw.wantsUpdateLayer && (shown?.redComponent ?? 0) > 0.9 && tvw.layer?.contents == nil, "tint views: on screen, a colour on the layer instead of a bitmap")
             }
             // The blur under the toolbar: real backdrop blur, over the document, under the bars.
             let area = gwc.editorArea, edge = area.edge

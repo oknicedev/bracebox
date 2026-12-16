@@ -77,8 +77,9 @@ SCTE-35 and subtitles are explained, checked, linked and previewed as you edit t
   preview, and the next document does the same. An SVG is fitted to the pane, with its size below: zoom with
   the buttons, a pinch or ⌘-scroll, and put it on a checkerboard, white or black. While the XML is half typed
   the last good picture stays, and the line that's wrong is named (click to go there). Markdown is GitHub's:
-  tables, checkboxes, callouts, front matter, coloured code and the image files it refers to, scrolling along
-  with the text. Links open in BraceBox or your browser. Scripts never run, and images on the web load only
+  tables, checkboxes, callouts, footnotes, front matter, coloured code and the image files it refers to,
+  scrolling along with the text. Math is LaTeX between `$…$` or `$$…$$`, or in a ```` ```math ```` block, drawn
+  with macOS's own math font; a command BraceBox doesn't know shows in red. Links open in BraceBox or your browser. Scripts never run, and images on the web load only
   when you press Load Remote Images.
 - **Search** (⌘F): searches the text case-insensitively. Matches inside folds are revealed. ⌘G / ⇧⌘G or Return / ⇧Return step through them; the search
   field shows where you are ("3 of 12").

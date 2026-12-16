@@ -1,7 +1,7 @@
 import AppKit
 
 /// Markdown as HTML for the preview. The system's parser reads it (GitHub's flavour: tables,
-/// strikethrough, bare links); this writes the tags, with each block's line in the source in
+/// strikethrough, bare links), with footnotes and math added by MarkdownExtras; this writes the tags, with each block's line in the source in
 /// `data-l` so the preview can scroll along with the editor. Raw HTML passes through, without the
 /// tags that load or run things (the page allows neither, whatever is in it).
 struct MarkdownHTML {
@@ -20,6 +20,7 @@ struct MarkdownHTML {
     private var quote = false                   // a quote just opened: "[!NOTE]" here makes it a callout
     private var slugs: [String: Int] = [:]
     private var headingStart: (at: String.Index, level: Int, text: String)?
+    private var extras = MarkdownExtras()
 
     /// `base` is where the document is, for its relative images.
     init(_ text: String, base: URL?, loadRemote: Bool = false) {
@@ -31,14 +32,43 @@ struct MarkdownHTML {
             body = rest
             skipped = lines
         }
+        let main = extras.takeDefinitions(body, first: skipped + 1)
+        parse(extras.prepare(main))
+        // Footnotes go last, in the order they're referred to. One can refer to another.
+        let document = html
+        var notes: [String] = []
+        while let note = extras.note(notes.count) {
+            html = ""
+            parse(extras.prepare(note))
+            notes.append(html)
+        }
+        html = document
+        if !notes.isEmpty {
+            html += "<section class=\"footnotes\"><ol>\n"
+            for (i, note) in notes.enumerated() { html += footnote(note, number: i + 1) }
+            html += "</ol></section>\n"
+        }
+        html = extras.finish(html)
+    }
+
+    /// A footnote, ending with the way back to each place it's referred to.
+    private func footnote(_ body: String, number: Int) -> String {
+        let back = (1...max(1, extras.notes[number - 1].uses)).map { u in
+            " <a class=\"back\" href=\"#fnref-\(number)\(u > 1 ? "-\(u)" : "")\" title=\"Back to the text\">↩\(u > 1 ? "<sup>\(u)</sup>" : "")</a>"
+        }.joined()
+        let end = "</p>\n"   // on the last line of its last paragraph
+        return "<li id=\"fn-\(number)\">" + (body.hasSuffix(end) ? body.dropLast(end.count) + back + end : body + back) + "</li>\n"
+    }
+
+    private mutating func parse(_ p: MarkdownExtras.Prepared) {
         let options = AttributedString.MarkdownParsingOptions(allowsExtendedAttributes: false, interpretedSyntax: .full,
                                                               failurePolicy: .returnPartiallyParsedIfPossible, appliesSourcePositionAttributes: true)
-        guard let parsed = try? AttributedString(markdown: body, options: options) else {
-            html += "<pre>" + Self.escape(body) + "</pre>"
+        guard let parsed = try? AttributedString(markdown: p.text, options: options) else {
+            html += "<pre>" + Self.escape(p.text) + "</pre>"
             return
         }
         for run in parsed.runs {
-            write(String(parsed[run.range].characters), run, line: run.markdownSourcePosition.map { $0.startLine + skipped })
+            write(String(parsed[run.range].characters), run, line: run.markdownSourcePosition.map { p.lines.indices.contains($0.startLine - 1) ? p.lines[$0.startLine - 1] : p.lines.last ?? 1 })
         }
         close(to: 0)
     }
@@ -69,7 +99,10 @@ struct MarkdownHTML {
         let intent = run.inlinePresentationIntent ?? []
         if intent.contains(.blockHTML) || intent.contains(.inlineHTML) { html += raw(text); return }
         switch path.last?.kind {
-        case .codeBlock(let language): html += Self.code(text.hasSuffix("\n") ? String(text.dropLast()) : text, language: language); return
+        case .codeBlock(let language) where Self.isMath(language): html += TeX.html(extras.source(text), display: true); return
+        case .codeBlock(let language):
+            let text = extras.source(text)
+            html += Self.code(text.hasSuffix("\n") ? String(text.dropLast()) : text, language: language); return
         case .thematicBreak: return
         default: break
         }
@@ -115,6 +148,9 @@ struct MarkdownHTML {
         case .listItem(let ordinal):
             if case .orderedList = open.last?.kind { html += tag("li", " value=\"\(ordinal)\"" + l) } else { html += tag("li", l) }
             item = true
+        case .codeBlock(let language) where Self.isMath(language):
+            html += "<div\(l)>"
+            end = "</div>\n"
         case .codeBlock:
             html += "<pre\(l)><code>"
             end = "</code></pre>\n"
@@ -136,6 +172,8 @@ struct MarkdownHTML {
         open.append((c.identity, c.kind, end))
     }
 
+    private static func isMath(_ language: String?) -> Bool { language?.lowercased() == "math" }
+
     private var columns: [PresentationIntent.TableColumn] {
         for o in open.reversed() { if case .table(let c) = o.kind { return c } }
         return []
@@ -155,7 +193,7 @@ struct MarkdownHTML {
             case .header:
                 // A name to link to, as on GitHub.
                 if let h = headingStart {
-                    var slug = h.text.lowercased().filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == " " }.replacingOccurrences(of: " ", with: "-")
+                    var slug = extras.source(h.text).lowercased().filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == " " }.replacingOccurrences(of: " ", with: "-")
                     let n = slugs[slug, default: 0]
                     slugs[slug] = n + 1
                     if n > 0 { slug += "-\(n)" }
@@ -173,7 +211,7 @@ struct MarkdownHTML {
     // MARK: Inside a block
 
     private mutating func inline(_ s: String, _ run: AttributedString.Runs.Run, _ intent: InlinePresentationIntent) -> String {
-        var out = run.imageURL.map { image($0, alt: s) } ?? Self.escape(s)
+        var out = run.imageURL.map { image($0, alt: extras.source(s)) } ?? Self.escape(intent.contains(.code) ? extras.source(s) : s)
         if intent.contains(.code) { out = "<code>\(out)</code>" }
         if intent.contains(.stronglyEmphasized) { out = "<strong>\(out)</strong>" }
         if intent.contains(.emphasized) { out = "<em>\(out)</em>" }
