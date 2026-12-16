@@ -722,7 +722,7 @@ footer .foot-text a { color: var(--ink-2); }
           <a class="btn btn-primary js-dl" href="https://github.com/oknicedev/bracebox/releases/latest/download/BraceBox.dmg"><svg aria-hidden="true"><use href="#i-dl"/></svg>Download for Mac</a>
           <div class="cmd"><code>curl -fsSL https://bracebox.oknice.dev/install.sh | bash</code><button class="copy" data-copy="curl -fsSL https://bracebox.oknice.dev/install.sh | bash">Copy</button></div>
         </div>
-        <div class="fine"><span>Free &amp; open source</span><span>macOS 14 or later</span><span>Native Swift, no web views</span><span>No account, no tracking</span></div>
+        <div class="fine"><span>Free &amp; open source</span><span>macOS 14 or later</span><span>Native Swift, no Electron</span><span>No account, no tracking</span></div>
       </div>
       <div class="stage" id="stage" aria-label="Animation: BraceBox opens a 142 MB minified JSON file, shows it pretty-printed, then folds two huge arrays" role="img">
         <div class="st-tb"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><span class="st-title">everything.min.json <small>· 142 MB</small></span><span class="st-pill" id="stPill">✓ Valid JSON</span></div>
@@ -738,7 +738,7 @@ footer .foot-text a { color: var(--ink-2); }
     <div class="proof">
       <div class="reveal"><b><i>~2</i> s</b><span>to open a 142 MB file, app launch included</span></div>
       <div class="reveal"><b><i>1.2</i> M</b><span>folds made in one Collapse All, in 2.8 s</span></div>
-      <div class="reveal"><b><i>0</i> web views</b><span>native Swift and AppKit, top to bottom</span></div>
+      <div class="reveal"><b><i>~6</i> MB</b><span>to download: native Swift and AppKit, no Electron</span></div>
       <div class="reveal"><b><i>10</i> stream formats</b><span>HLS, DASH, VAST, SCTE-35, subtitles, explained as you type</span></div>
     </div>
   </div>
@@ -939,9 +939,9 @@ footer .foot-text a { color: var(--ink-2); }
         <div class="vis swatches" id="swatches"></div></div>
       <div class="bx reveal"><h3>Tabs, sidebar, drop</h3><p>Files open as tabs. ⌘D shows the folder as a tree you can rename in. Drop files to open them, drop a folder to browse it, ⌥-drop to compare.</p></div>
       <div class="bx w6 reveal"><div class="native">
-        <div><svg aria-hidden="true"><use href="#i-chip"/></svg><span><b>Native, top to bottom</b>Swift and AppKit. No web views, no Electron. Apple silicon and Intel.</span></div>
+        <div><svg aria-hidden="true"><use href="#i-chip"/></svg><span><b>Native Mac app</b>Swift and AppKit, no Electron. Web views only draw the SVG, markdown and DASH previews. Apple silicon and Intel.</span></div>
         <div><svg aria-hidden="true"><use href="#i-shield"/></svg><span><b>Your files stay yours</b>No account, no analytics, no tracking. Files never leave your Mac.</span></div>
-        <div><svg aria-hidden="true"><use href="#i-wifi"/></svg><span><b>Online only when you ask</b>Apart from the update check, BraceBox goes online only to fetch a URL or link you open.</span></div>
+        <div><svg aria-hidden="true"><use href="#i-wifi"/></svg><span><b>Online only when you ask</b>Apart from the update check, BraceBox goes online only to fetch a URL or link you open, or images you choose to load.</span></div>
         <div><svg aria-hidden="true"><use href="#i-refresh"/></svg><span><b>Careful updates</b>Each update's checksum, version and signer are checked before it's swapped in.</span></div>
       </div></div>
     </div>
