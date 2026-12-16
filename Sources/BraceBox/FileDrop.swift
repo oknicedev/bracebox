@@ -73,6 +73,13 @@ final class DropView: NSView {
 /// The Text mode editor: dropped files open rather than having their paths typed in. Dropped
 /// text still inserts as usual.
 final class DropTextView: NSTextView {
+    /// AppKit draws text well beyond what's in view, to scroll into. Half a screen each way is
+    /// plenty; the rest is memory every open tab would hold on to (some 30 MB in a large window).
+    override func prepareContent(in rect: NSRect) {
+        let v = visibleRect
+        super.prepareContent(in: v.isEmpty ? rect : rect.intersection(v.insetBy(dx: 0, dy: -v.height / 2)))
+    }
+
     private func isFileDrag(_ s: NSDraggingInfo) -> Bool { FileDrop.hasFiles(s.draggingPasteboard) }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {

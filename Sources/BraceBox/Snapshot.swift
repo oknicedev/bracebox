@@ -6,6 +6,7 @@ import AppKit
 enum Snapshot {
     @MainActor
     static func run(_ args: [String]) -> Int32 {
+        TintView.drawn = true
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         app.appearance = NSAppearance(named: args.contains("--dark") ? .darkAqua : .aqua)

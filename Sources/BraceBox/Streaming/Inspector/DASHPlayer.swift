@@ -5,7 +5,10 @@ import WebKit
 /// Source Extensions player (DASHPlayerPage) on the segments BraceBox works out from the MPD in
 /// the editor, edits included. Segments are fetched by Swift through the `bbdash:` scheme.
 final class DASHPlayerCard: InspectorCard, WKScriptMessageHandler {
-    private(set) var web: WKWebView!
+    /// The player. A web view is a process of its own, so it's there only while something plays.
+    private(set) var web: WKWebView?
+    /// Stands in for the player until then: click it to play.
+    private let screen = NSButton(title: "", target: nil, action: nil)
     private let loader = SegmentSchemeHandler()
     let playButton = NSButton(title: "Play", target: nil, action: nil)
     let stopButton = NSButton(title: "Stop", target: nil, action: nil)
@@ -27,15 +30,15 @@ final class DASHPlayerCard: InspectorCard, WKScriptMessageHandler {
 
     init() {
         super.init(title: "Preview (DASH)")
-        let config = WKWebViewConfiguration()
-        config.mediaTypesRequiringUserActionForPlayback = []
-        config.preferences.isElementFullscreenEnabled = true
-        config.setURLSchemeHandler(loader, forURLScheme: SegmentSchemeHandler.scheme)
-        config.userContentController.add(WeakHandler(self), name: "bb")
-        web = WKWebView(frame: .zero, configuration: config)
-        web.setValue(false, forKey: "drawsBackground")
-        web.wantsLayer = true
-        web.loadHTMLString(DASHPlayerPage.html, baseURL: URL(string: "\(SegmentSchemeHandler.scheme)://local/player"))
+        screen.wantsLayer = true
+        screen.layer?.backgroundColor = NSColor.black.cgColor
+        screen.layer?.cornerRadius = 6
+        screen.isBordered = false
+        screen.image = NSImage(systemSymbolName: "play.fill", accessibilityDescription: "Play")?.withSymbolConfiguration(.init(pointSize: 24, weight: .regular))
+        screen.imagePosition = .imageOnly
+        screen.contentTintColor = .white
+        screen.target = self
+        screen.action = #selector(playDocument)
         for b in [playButton, stopButton, referenceButton] { b.controlSize = .small; b.bezelStyle = .rounded; b.target = self }
         playButton.action = #selector(playDocument)
         playButton.image = NSImage(systemSymbolName: "play.fill", accessibilityDescription: nil)
@@ -45,14 +48,28 @@ final class DASHPlayerCard: InspectorCard, WKScriptMessageHandler {
         referenceButton.action = #selector(openReference)
         referenceButton.toolTip = "Open this MPD in the DASH-IF reference player (dash.js) in your browser"
         referenceButton.isHidden = true
-        for v in [web!, playButton, stopButton, referenceButton] as [NSView] { addSubview(v) }
+        for v in [screen, playButton, stopButton, referenceButton] as [NSView] { addSubview(v) }
         text.send = { [weak self] key, cues in
             guard let self, self.playing, let d = try? JSONSerialization.data(withJSONObject: cues.map(\.json)),
                   let k = try? JSONSerialization.data(withJSONObject: [key]) else { return }
-            self.web.evaluateJavaScript("bb.cues(\(String(decoding: k, as: UTF8.self))[0], \(String(decoding: d, as: UTF8.self)))")
+            self.web?.evaluateJavaScript("bb.cues(\(String(decoding: k, as: UTF8.self))[0], \(String(decoding: d, as: UTF8.self)))")
         }
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    private func makeWeb() {
+        let config = WKWebViewConfiguration()
+        config.mediaTypesRequiringUserActionForPlayback = []
+        config.preferences.isElementFullscreenEnabled = true
+        config.setURLSchemeHandler(loader, forURLScheme: SegmentSchemeHandler.scheme)
+        config.userContentController.add(WeakHandler(self), name: "bb")
+        let w = WKWebView(frame: .zero, configuration: config)
+        w.setValue(false, forKey: "drawsBackground")
+        w.loadHTMLString(DASHPlayerPage.html, baseURL: URL(string: "\(SegmentSchemeHandler.scheme)://local/player"))
+        addSubview(w)
+        web = w
+        needsLayout = true
+    }
 
     /// Video, then the page's quality/audio menus and stats.
     private var webHeight: CGFloat { (bounds.width - 2 * Self.pad) * 9 / 16 + (playing ? 96 : 2) }
@@ -71,8 +88,11 @@ final class DASHPlayerCard: InspectorCard, WKScriptMessageHandler {
 
     override func layoutContent() {
         let w = bounds.width - 2 * Self.pad
-        web.frame = NSRect(x: Self.pad, y: 30, width: w, height: webHeight)
-        let by = web.frame.maxY + 6
+        let frame = NSRect(x: Self.pad, y: 30, width: w, height: webHeight)
+        screen.frame = NSRect(x: frame.minX, y: frame.minY, width: w, height: w * 9 / 16)
+        web?.frame = frame
+        screen.isHidden = web != nil
+        let by = frame.maxY + 6
         for b in [stopButton, playButton, referenceButton] { b.sizeToFit() }
         stopButton.frame.origin = NSPoint(x: bounds.width - Self.pad - stopButton.frame.width, y: by)
         playButton.frame.origin = NSPoint(x: stopButton.frame.minX - playButton.frame.width - 4, y: by)
@@ -92,7 +112,8 @@ final class DASHPlayerCard: InspectorCard, WKScriptMessageHandler {
         let js = "bb.load(\(json))"
         playing = true
         sourceLabel = label
-        if ready { web.evaluateJavaScript(js) } else { pending = js }
+        if ready { web?.evaluateJavaScript(js) } else { pending = js }
+        if web == nil { makeWeb() }
         needsLayout = true
         inspector?.relayout()
     }
@@ -101,11 +122,15 @@ final class DASHPlayerCard: InspectorCard, WKScriptMessageHandler {
     func update(_ plan: DASHPlan) {
         guard playing else { return }
         text.plan = plan
-        web.evaluateJavaScript("bb.update(\(plan.playerJSON(register: loader.register)))")
+        web?.evaluateJavaScript("bb.update(\(plan.playerJSON(register: loader.register)))")
     }
 
     @objc func stop() {
-        web.evaluateJavaScript("bb.stop()")
+        web?.configuration.userContentController.removeScriptMessageHandler(forName: "bb")
+        web?.removeFromSuperview()
+        web = nil
+        ready = false
+        pending = nil
         loader.reset()
         playing = false
         time = 0; rate = 1
@@ -114,17 +139,18 @@ final class DASHPlayerCard: InspectorCard, WKScriptMessageHandler {
         inspector?.relayout()
     }
 
-    func seek(_ t: Double) { time = t; web.evaluateJavaScript("v.currentTime = \(t)") }
-    func trick(_ r: Float) { rate = Double(r); web.evaluateJavaScript("bb.trick(\(r))") }
+    func seek(_ t: Double) { time = t; web?.evaluateJavaScript("v.currentTime = \(t)") }
+    func trick(_ r: Float) { rate = Double(r); web?.evaluateJavaScript("bb.trick(\(r))") }
 
     /// Shows the first text track whose label or key contains `match` ("" for off), for tests.
     func selectText(_ match: String) {
         let k = try? JSONSerialization.data(withJSONObject: [match])
-        web.evaluateJavaScript("bb.selectText(\(String(decoding: k ?? Data("[\"\"]".utf8), as: UTF8.self))[0])")
+        web?.evaluateJavaScript("bb.selectText(\(String(decoding: k ?? Data("[\"\"]".utf8), as: UTF8.self))[0])")
     }
 
     /// The player's state (time, buffer, Representation, errors), for tests.
     func state(_ done: @escaping ([String: Any]) -> Void) {
+        guard let web else { done([:]); return }
         web.evaluateJavaScript("bb.state()") { v, _ in done(v as? [String: Any] ?? [:]) }
     }
 
@@ -133,7 +159,7 @@ final class DASHPlayerCard: InspectorCard, WKScriptMessageHandler {
         switch type {
         case "ready":
             ready = true
-            if let js = pending { pending = nil; web.evaluateJavaScript(js) }
+            if let js = pending { pending = nil; web?.evaluateJavaScript(js) }
         case "needMore": onNeedMore?()
         case "stats":
             if let t = body["time"] as? Double { time = t }

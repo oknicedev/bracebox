@@ -14,7 +14,7 @@ final class PreviewPane: NSView, WKNavigationDelegate {
     /// A link to another file or the web was clicked.
     var onOpen: ((URL) -> Void)?
     /// The editor's place, asked for after each update.
-    private(set) var web: PreviewWeb!
+    private(set) var web: PreviewWeb?
 
     private let titleLabel = NSTextField(labelWithString: "")
     private let info = NSButton(title: "", target: nil, action: nil)
@@ -29,14 +29,6 @@ final class PreviewPane: NSView, WKNavigationDelegate {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
-        config.defaultWebpagePreferences.allowsContentJavaScript = false
-        config.setURLSchemeHandler(PreviewFiles(), forURLScheme: PreviewFiles.scheme)
-        web = PreviewWeb(frame: .zero, configuration: config)
-        web.setValue(false, forKey: "drawsBackground")
-        web.navigationDelegate = self
-        web.onZoom = { [weak self] f in self?.zoom(by: f) }
         titleLabel.font = IC.font(10, .semibold)
         info.isBordered = false
         info.alignment = .left
@@ -58,10 +50,35 @@ final class PreviewPane: NSView, WKNavigationDelegate {
         remote.action = #selector(remoteClicked)
         remote.isHidden = true
         line.boxType = .separator
-        for v in [web, titleLabel, backdrop, zoomer, remote, info, line] as [NSView] { addSubview(v) }
+        for v in [titleLabel, backdrop, zoomer, remote, info, line] as [NSView] { addSubview(v) }
         applyTheme()
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    private func makeWeb() {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
+        config.setURLSchemeHandler(PreviewFiles(), forURLScheme: PreviewFiles.scheme)
+        let w = PreviewWeb(frame: .zero, configuration: config)
+        w.setValue(false, forKey: "drawsBackground")
+        w.navigationDelegate = self
+        w.onZoom = { [weak self] f in self?.zoom(by: f) }
+        addSubview(w, positioned: .below, relativeTo: titleLabel)
+        web = w
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+    }
+
+    /// Lets the web view go, and the process it runs in, until `show` is called again. What was
+    /// picked here (zoom, backdrop, remote images) stays.
+    func sleep() {
+        web?.navigationDelegate = nil
+        web?.removeFromSuperview()
+        web = nil
+        ready = false
+        shown = nil
+    }
 
     // MARK: The document
 
@@ -83,11 +100,12 @@ final class PreviewPane: NSView, WKNavigationDelegate {
     var offersRemoteImages: Bool { !remote.isHidden }
 
     func show(_ kind: Kind, text: String, base: URL?) {
-        if kind != self.kind || web.url == nil && !web.isLoading || base != input?.base {
+        let other = kind != self.kind || base != input?.base
+        if other || web == nil {
             self.kind = kind
-            loadRemote = false
-            scale = nil
+            if other { loadRemote = false; scale = nil }
             input = Input(text: text, base: base)
+            if web == nil { makeWeb() }
             loadPage()
         }
         input = Input(text: text, base: base)
@@ -173,7 +191,7 @@ final class PreviewPane: NSView, WKNavigationDelegate {
         // Relative addresses in raw HTML start from the document's folder.
         pageBase = input?.base.map { $0.isFileURL ? URL(string: PreviewFiles.address($0.deletingLastPathComponent()))! : $0 } ?? URL(string: "\(PreviewFiles.scheme)://none/")
         let images = "\(PreviewFiles.scheme): data:" + (loadRemote ? " https: http:" : "")
-        web.loadHTMLString("""
+        web?.loadHTMLString("""
         <!DOCTYPE html><html><head><meta charset="utf-8">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src \(images); style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
         <meta http-equiv="x-dns-prefetch-control" content="off"><meta name="referrer" content="no-referrer">
@@ -184,7 +202,7 @@ final class PreviewPane: NSView, WKNavigationDelegate {
 
     private func run(_ js: String, _ arguments: [String: Any] = [:]) {
         guard ready else { return }
-        web.callAsyncJavaScript(js, arguments: arguments, in: nil, in: .defaultClient) { [weak self] r in
+        web?.callAsyncJavaScript(js, arguments: arguments, in: nil, in: .defaultClient) { [weak self] r in
             if case .success = r { self?.updates += 1 }
         }
     }
@@ -226,7 +244,7 @@ final class PreviewPane: NSView, WKNavigationDelegate {
     /// The picture's scale: picked, or what fits in the pane.
     private var fitted: CGFloat {
         if let scale { return scale }
-        guard size.width > 0, size.height > 0 else { return 1 }
+        guard size.width > 0, size.height > 0, let web else { return 1 }
         return max(0.01, min((web.bounds.width - 40) / size.width, (web.bounds.height - 40) / size.height))
     }
 
@@ -302,6 +320,7 @@ final class PreviewPane: NSView, WKNavigationDelegate {
           let a = null, b = null;
           for (const e of document.querySelectorAll('[data-l]')) {
             const l = +e.dataset.l;
+            if (a && l < +a.dataset.l) continue;   // a footnote, shown after the text it's written before
             if (l <= this.line) a = e; else { b = e; break; }
           }
           const top = e => e.getBoundingClientRect().top + scrollY - 16;
@@ -344,7 +363,7 @@ final class PreviewPane: NSView, WKNavigationDelegate {
         line.frame = NSRect(x: 0, y: bounds.height - foot, width: w, height: 1)
         info.frame = NSRect(x: 14, y: bounds.height - foot + 4, width: w - 28, height: foot - 7)
         let r = NSRect(x: 0, y: top + bar, width: w, height: max(0, bounds.height - top - bar - foot))
-        if web.frame != r {
+        if let web, web.frame != r {
             web.frame = r
             if kind == .svg, scale == nil, size.width > 0 { fit(); if problem == nil { updateInfo() } }
         }
@@ -411,6 +430,11 @@ final class PreviewPane: NSView, WKNavigationDelegate {
     hr { border: 0; border-top: 1px solid var(--line); margin: 2em 0 }
     img { max-width: 100%; height: auto; vertical-align: middle } del { color: var(--dim) }
     .remote { display: inline-block; border: 1px dashed var(--line); border-radius: 5px; padding: 0 .5em; color: var(--dim); font-size: .88em }
+    sup { line-height: 0; font-size: .75em } .ref a { padding: 0 .15em }
+    .footnotes { margin-top: 2.6em; padding-top: 1em; border-top: 1px solid var(--line); font-size: .9em; color: var(--dim) } .footnotes li > p { margin: .3em 0 } .back { font-family: ui-monospace }
+    .footnotes li:target, .ref a:target { background: color-mix(in srgb, var(--link) 16%, transparent); border-radius: 5px; box-shadow: 0 0 0 4px color-mix(in srgb, var(--link) 16%, transparent) }
+    math { font-size: 1.12em } .math { display: flex; align-items: center; overflow-x: auto; overflow-y: hidden; padding: .35em 0 } div > .math { margin-bottom: .7em } .math > math { flex: none; margin: 0 auto } .math > .tag { flex: none; padding-left: 1.5em }
+    p > .math:first-child { margin-top: 0 } .unknown, .matherror { color: #e5484d } .matherror { text-decoration: underline wavy; text-underline-offset: .25em; text-decoration-thickness: 1px; white-space: pre-wrap; text-align: left; margin: 0 auto }
     summary { cursor: default } kbd { font: .85em var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: .1em .4em }
     """
 }

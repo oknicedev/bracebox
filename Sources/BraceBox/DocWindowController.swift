@@ -106,6 +106,9 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 740),
                          styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                          backing: .buffered, defer: true)
+        // 8 bits a channel: the default on wide-colour screens is 16, twice the memory for every
+        // tab's drawing. (The web and video previews draw for themselves, in full.)
+        w.depthLimit = .twentyfourBitRGB
         // The document runs under a transparent toolbar; the system blurs it there (as in Maps).
         w.titlebarAppearsTransparent = true
         w.minSize = NSSize(width: 520, height: 320)
@@ -403,7 +406,10 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     override func showWindow(_ sender: Any?) {
         super.showWindow(sender)
         pinLeftEdges()
-        DispatchQueue.main.async { self.pinLeftEdges() }   // after the first layout pass
+        DispatchQueue.main.async {
+            self.pinLeftEdges()   // after the first layout pass
+            self.sightChanged()   // it can open behind other tabs and never be seen
+        }
     }
 
     private func pinLeftEdges() {
@@ -1905,6 +1911,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
+        wake()   // before it's first drawn
         tree.needsDisplay = true
         checklist.needsDisplay = true
         (textView as? DropTextView)?.focusChanged()
@@ -2059,7 +2066,66 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         window?.addTabbedWindow(nw, ordered: .above)
         nw.makeKeyAndOrderFront(nil)
     }
-    func windowWillClose(_ notification: Notification) { stream.close() }
+    func windowWillClose(_ notification: Notification) {
+        stream.close()
+        stream.inspector.preview?.sleep()
+        MemoryRelief.soon()
+    }
+
+    // MARK: Out of sight
+
+    /// The window has been out of sight for a while and let the preview's web view go, with the
+    /// process it runs in. It's made again when the window is back.
+    private(set) var asleep = false
+    private var unseenSince: Date?
+    /// A tab behind another goes to sleep soon. A window that's only covered takes longer: it can
+    /// come back into view without being picked first.
+    static var napAfter: (hidden: TimeInterval, covered: TimeInterval) = (15, 300)
+    private static var watch: Timer?
+
+    func windowDidChangeOcclusionState(_ notification: Notification) { sightChanged() }
+    func windowDidMiniaturize(_ notification: Notification) { sightChanged() }
+
+    private func sightChanged() {
+        if window?.occlusionState.contains(.visible) == true { unseenSince = nil; wake() }
+        Self.watchOver()
+    }
+
+    /// Looks every few seconds at which windows can't be seen, as long as one of them is awake.
+    private static func watchOver() {
+        guard watch == nil else { return }
+        let t = Timer(timeInterval: 5, repeats: true) { _ in
+            var waiting = false
+            for d in NSDocumentController.shared.documents {
+                guard let wc = (d as? JSONDocument)?.controller, let w = wc.window, !wc.asleep else { continue }
+                guard !w.occlusionState.contains(.visible) else { wc.unseenSince = nil; continue }
+                waiting = true
+                let since = wc.unseenSince ?? Date()
+                wc.unseenSince = since
+                let hidden = w.isMiniaturized || NSApp.isHidden || w.tabGroup.map { $0.selectedWindow !== w } == true
+                if -since.timeIntervalSinceNow >= (hidden ? napAfter.hidden : napAfter.covered) { wc.sleep() }
+            }
+            if !waiting { watch?.invalidate(); watch = nil }
+        }
+        t.tolerance = 2
+        RunLoop.main.add(t, forMode: .common)
+        watch = t
+    }
+
+    func sleep() {
+        guard let w = window, document != nil, !asleep, !w.occlusionState.contains(.visible) else { return }
+        guard !stream.inspector.isPlaying, !stream.following, w.attachedSheet == nil else { return }
+        asleep = true
+        stream.inspector.preview?.sleep()
+        MemoryRelief.soon()
+    }
+
+    func wake() {
+        guard asleep else { return }
+        asleep = false
+        unseenSince = nil
+        if stream.inspectorShown { stream.showReport() }
+    }
 
     @objc func reloadRemote(_ sender: Any?) { stream.reload() }
     @objc func toggleFollowLive(_ sender: Any?) { stream.toggleFollow() }
@@ -2072,6 +2138,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     }
 
     func windowDidResignKey(_ notification: Notification) {
+        sightChanged()
         tree.needsDisplay = true
         (textView as? DropTextView)?.focusChanged()
     }
@@ -2224,15 +2291,25 @@ final class ThemedSplitView: NSSplitView {
     override var dividerColor: NSColor { color ?? super.dividerColor }
 }
 
+/// A flat colour. It's the layer's own background, not a picture of one: that would cost as much
+/// memory as the window has pixels, several times per window.
 final class TintView: NSView {
     var color: NSColor { didSet { needsDisplay = true } }
+    /// Set for pictures made offscreen, which leave out what only a layer shows.
+    static var drawn = false
+    /// A colour on the layer costs nothing; drawing it would take a bitmap of the view's size.
+    override var wantsUpdateLayer: Bool { !Self.drawn }
+    override func updateLayer() {
+        effectiveAppearance.performAsCurrentDrawingAppearance { layer?.backgroundColor = color.cgColor }
+    }
     init(color: NSColor) {
         self.color = color
         super.init(frame: .zero)
         clipsToBounds = true
     }
     required init?(coder: NSCoder) { fatalError() }
-    override func draw(_ dirtyRect: NSRect) {
+    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); needsDisplay = true }
+    override func draw(_ dirtyRect: NSRect) {   // printing and offscreen pictures
         // Since macOS 14 views don't clip to their bounds and dirtyRect can reach past them:
         // fill only our own area (an opaque status bar background once covered the whole editor).
         color.setFill()
@@ -2390,4 +2467,16 @@ final class TopEdgeBlur: NSView {
 
     /// For tests: whether the real backdrop blur is in use.
     var usesBackdropBlur: Bool { backdrop != nil }
+}
+
+/// Gives memory that's free inside the app back to the system. After a lot has been let go, much of
+/// it is in pages the allocator would otherwise keep for later.
+enum MemoryRelief {
+    private static var work: DispatchWorkItem?
+    static func soon() {
+        work?.cancel()
+        let w = DispatchWorkItem { DispatchQueue.global(qos: .utility).async { malloc_zone_pressure_relief(nil, 0) } }
+        work = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: w)
+    }
 }
