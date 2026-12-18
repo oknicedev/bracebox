@@ -143,6 +143,35 @@ final class DropTextView: NSTextView {
 
     weak var folding: TextFolding?
 
+    // MARK: Tab
+
+    /// What Tab inserts here: the document's own indentation. Nil types a tab, as AppKit does.
+    var indentation: (() -> Indentation)?
+
+    override func insertTab(_ sender: Any?) {
+        guard let unit = indentation?(), isEditable else { return super.insertTab(sender) }
+        let e = unit.tab(in: string as NSString, selection: selectedRange())
+        if e.range == selectedRange() && !(e.text as NSString).contains("\n") {
+            insertText(e.text, replacementRange: e.range)   // typed, so it joins the typing's undo
+        } else {
+            apply(e, name: "Indent")
+        }
+    }
+
+    override func insertBacktab(_ sender: Any?) {
+        guard let unit = indentation?(), isEditable else { return super.insertBacktab(sender) }
+        if let e = unit.untab(in: string as NSString, selection: selectedRange()) { apply(e, name: "Outdent") } else { NSSound.beep() }
+    }
+
+    private func apply(_ e: Indentation.Edit, name: String) {
+        guard shouldChangeText(in: e.range, replacementString: e.text) else { return }
+        replaceCharacters(in: e.range, with: e.text)
+        didChangeText()
+        undoManager?.setActionName(name)
+        setSelectedRange(e.selection)
+        scrollRangeToVisible(e.selection)
+    }
+
     /// Can rewrite pasted text (a new document pretty-prints minified JSON); nil pastes as is.
     var pasteFilter: ((String) -> String?)?
 

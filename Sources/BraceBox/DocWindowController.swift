@@ -197,6 +197,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         textScroll.rulersVisible = true
         folding.textView = tv
         tv.pasteFilter = { [weak self] in self?.prettyPaste($0) }
+        tv.indentation = { [weak self] in self?.indentation ?? .tab }
         tv.linkClick = { [weak self] in self?.stream.clickLink(at: $0) ?? false }
         tv.isLink = { [weak self] in self?.stream.link(at: $0) != nil }
         w.acceptsMouseMovedEvents = true
@@ -953,6 +954,21 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             folding.unfold(h)
         } else {
             onLine.forEach { folding.unfold($0) }
+        }
+    }
+
+    /// What Tab inserts: the indentation the text already uses; failing that, the format's own
+    /// (JSON as it's shown, YAML in two spaces), four spaces for code, and a tab for plain text.
+    /// Tab-separated data always gets a tab.
+    var indentation: Indentation {
+        let syntax = doc.syntax
+        if syntax == .tsv { return .tab }
+        if let found = Indentation.detect(textView.string as NSString) { return found }
+        if !doc.isPlainText { return doc.displayStyle.indent < 0 ? .tab : .spaces(max(doc.displayStyle.indent, 2)) }
+        switch syntax {
+        case .yaml: return .spaces(2)
+        case nil, .csv, .todo, .m3u8, .webvtt, .srt, .sbv, .ass, .diff: return .tab
+        default: return .spaces(4)
         }
     }
 

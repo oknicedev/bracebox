@@ -1130,6 +1130,72 @@ enum SelfTest {
             jd.close()
         }
 
+        // Tab: indents as the document does.
+        do {
+            func found(_ t: String) -> Indentation? { Indentation.detect(t as NSString) }
+            let py2 = "def f(x):\n  if x:\n    return 1\n  return 2\n", py4 = "class A:\n    def f(self):\n        pass\n\n    def g(self):\n        pass\n"
+            check(found(py2) == .spaces(2) && found(py4) == .spaces(4) && found("a {\n\tb {\n\t\tc;\n\t}\n}\n") == .tab, "tab: reads 2 spaces, 4 spaces and tabs")
+            check(found("/**\n * Doc\n * more\n */\nfunction f() {\n    return 1;\n}\n") == .spaces(4) && found("- a\n  - b\n    - c\n") == .spaces(2), "tab: comment stars and nested lists don't fool it")
+            check(found("one\ntwo\n") == nil && found("") == nil && found("a\n\n  \n\t\nb\n") == nil, "tab: nothing to go on in unindented text")
+            check(found("a\n\tb\n\tc\n    d\n") == .tab && found("a\n  b\n  c\n\td\n") == .spaces(2), "tab: mixed files go with the majority")
+
+            func tab(_ u: Indentation, _ t: String, _ r: NSRange) -> String {
+                let e = u.tab(in: t as NSString, selection: r)
+                return (t as NSString).replacingCharacters(in: e.range, with: e.text)
+            }
+            check(tab(.spaces(2), "ab", NSRange(location: 0, length: 0)) == "  ab" && tab(.spaces(2), "abc", NSRange(location: 1, length: 0)) == "a bc"
+                  && tab(.spaces(4), "  x", NSRange(location: 2, length: 0)) == "    x" && tab(.tab, "x", NSRange(location: 0, length: 0)) == "\tx",
+                  "tab: a caret gets spaces to the next stop, or a tab")
+            check(tab(.spaces(2), "hello", NSRange(location: 1, length: 3)) == "h o", "tab: a selection within a line is typed over, as before")
+            let three = "a\n\nb\nc\n"
+            let e = Indentation.spaces(2).tab(in: three as NSString, selection: NSRange(location: 0, length: 5))
+            check(tab(.spaces(2), three, NSRange(location: 0, length: 5)) == "  a\n\n  b\nc\n" && e.selection == NSRange(location: 0, length: 8),
+                  "tab: across lines, each one is indented (blank ones left alone) and stays selected (\(tab(.spaces(2), three, NSRange(location: 0, length: 5)).debugDescription))")
+            check(tab(.spaces(2), "a\nb\n", NSRange(location: 0, length: 2)) == "  a\nb\n", "tab: a selection ending at a line's start leaves that line out")
+            func untab(_ u: Indentation, _ t: String, _ r: NSRange) -> (String, NSRange)? {
+                guard let e = u.untab(in: t as NSString, selection: r) else { return nil }
+                return ((t as NSString).replacingCharacters(in: e.range, with: e.text), e.selection)
+            }
+            check(untab(.spaces(2), "    x\n", NSRange(location: 5, length: 0)).map { $0.0 == "  x\n" && $0.1.location == 3 } == true
+                  && untab(.spaces(4), "  x\r\n\ty\r\n", NSRange(location: 0, length: 9)).map { $0.0 == "x\r\ny\r\n" } == true
+                  && untab(.spaces(2), "x\n", NSRange(location: 1, length: 0)) == nil, "tab: ⇧Tab takes one level off, keeping the caret with its text")
+
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bracebox-tab-\(getpid())")
+            try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+            func opened(_ text: String, _ name: String) -> (JSONDocument, DocWindowController) {
+                let u = dir.appendingPathComponent(name)
+                try! Data(text.utf8).write(to: u)
+                let d = JSONDocument()
+                try! d.read(from: u, ofType: "public.plain-text")
+                d.fileURL = u
+                d.makeWindowControllers()
+                d.controller!.window!.contentView!.layoutSubtreeIfNeeded()
+                return (d, d.controller!)
+            }
+            for (name, text, at, want) in [("a.py", py2, 9, "def f(x): \n"), ("g.py", py2, 0, "  def"), ("b.c", "int f() {\n\treturn 1;\n}\n", 9, "int f() {\t\n"),
+                                           ("c.tsv", "a  b\n  c\td\n", 0, "\ta  b\n"), ("d.yaml", "a: 1\n", 0, "  a: 1\n"), ("e.txt", "notes\n", 0, "\tnotes\n")] {
+                let (d, wc) = opened(text, name)
+                if wc.showsTable || wc.rendered != nil { wc.togglePlainText(nil) }
+                wc.textView.setSelectedRange(NSRange(location: at, length: 0))
+                wc.textView.doCommand(by: #selector(NSResponder.insertTab(_:)))
+                check(wc.textView.string.hasPrefix(want), "tab: in \(name), Tab inserts \(wc.indentation) (\(wc.textView.string.prefix(14).debugDescription))")
+                d.updateChangeCount(.changeCleared); d.close()
+            }
+            let (d, wc) = opened(py2, "f.py")
+            wc.textView.setSelectedRange(NSRange(location: 0, length: (py2 as NSString).length))
+            wc.textView.doCommand(by: #selector(NSResponder.insertTab(_:)))
+            let indented = wc.textView.string
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))   // separate key presses
+            wc.textView.doCommand(by: #selector(NSResponder.insertBacktab(_:)))
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            let back = wc.textView.string
+            wc.textView.undoManager?.undo()
+            check(indented == "  def f(x):\n    if x:\n      return 1\n    return 2\n" && back == py2 && wc.textView.string == indented,
+                  "tab: lines indent and outdent as one undo step each (\(indented.debugDescription) \(back.debugDescription) \(wc.textView.string.debugDescription))")
+            d.updateChangeCount(.changeCleared); d.close()
+        }
+
         // Todo lists: lenient about how they're written, shown as a checklist, saved as markdown.
         do {
             func item(_ s: String) -> (Bool, String)? {
