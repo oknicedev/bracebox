@@ -111,6 +111,10 @@ SCTE-35 and subtitles are explained, checked, linked and previewed as you edit t
   file is shown pretty-printed but saved minified, edits included (while it's valid JSON). The
   Format menu re-indents the text (2 or 4 spaces, tabs) or sets the file to save minified; the
   status bar says how it saves. Undo takes back either.
+- **Tab** indents the way the file already does: a tab in a tab-indented file, spaces to the next
+  stop in one indented with 2, 4 or any other number of spaces. With lines selected, Tab indents them
+  all and ⇧Tab takes a level off. A file with no indentation yet gets its format's usual one (JSON as
+  shown, YAML 2 spaces, code 4), plain text a tab; TSV always gets a tab.
 - **Diff** two files (⇧⌘K from a document, ⌥⇧⌘K for any two files, or ⌥-drop a file onto a window).
   It's structural: object key order is ignored, arrays are aligned item by item, and changed values
   are highlighted. Unchanged runs collapse to a clickable line; ⌥⌘↑ / ⌥⌘↓ jumps between differences.
