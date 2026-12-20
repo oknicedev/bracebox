@@ -136,16 +136,21 @@ final class ThumbnailsCard: InspectorCard {
         if let bw = src.bandwidth, bw > 0 { head += " · " + StreamKit.bitrate(bw) }
         y += text(str(head, IC.font(11, .medium), IC.fg), x: Self.pad, y: y, width: w, drawing: drawing, maxLines: 2) + 4
 
-        // Big preview: the thumbnail under the pointer, else the one playing.
+        // Big preview: the thumbnail under the pointer, else the one playing. Whether it's there
+        // never depends on the pointer, so hovering doesn't move the grid out from under it.
         let playing = currentTime?().flatMap(item(at:))
-        let show = hovered ?? playing ?? (decoded > 0 ? 0 : nil)
-        if let i = show, i < src.items.count {
+        if decoded > 0 || playing != nil, !src.items.isEmpty {
+            let i = min(hovered ?? playing ?? 0, src.items.count - 1)
             let ph = min(w * 9 / 16, 200)
             let pr = NSRect(x: Self.pad, y: y, width: w, height: ph)
             if drawing {
                 NSColor.black.setFill()
                 NSBezierPath(roundedRect: pr, xRadius: 6, yRadius: 6).fill()
-                if case .success(let p)? = pictures[i] { drawImage(p.image, in: pr) }
+                switch pictures[i] {
+                case .success(let p)?: drawImage(p.image, in: pr)
+                case .failure?: icon("xmark.octagon", in: pr, color: IC.bad, drawing: true)
+                case nil: break
+                }
             }
             y += ph + 4
             let it = src.items[i]
@@ -159,7 +164,10 @@ final class ThumbnailsCard: InspectorCard {
             case nil: cap += " · …"
             }
             cap += "\n" + it.url.lastPathComponent + (it.range.map { " @\($0.lowerBound) (\($0.count) bytes)" } ?? "") + (it.tile.map { " · tile \($0.col + 1),\($0.row + 1)" } ?? "")
-            y += text(str(cap, IC.digits(10.5), IC.dim), x: Self.pad, y: y, width: w, drawing: drawing, maxLines: 3) + 6
+            // Always three lines high, however long this caption is.
+            let capFont = IC.digits(10.5)
+            text(str(cap, capFont, IC.dim), x: Self.pad, y: y, width: w, drawing: drawing, maxLines: 3)
+            y += ceil(capFont.ascender - capFont.descender + capFont.leading) * 3 + 1 + 6
         }
 
         // Grid.

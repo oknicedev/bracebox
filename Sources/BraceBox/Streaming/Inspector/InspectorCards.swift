@@ -47,6 +47,7 @@ class InspectorCard: NSView {
     var hits: [(rect: NSRect, action: InspectorAction, tip: String?)] = []
     private var hover: Int?
     private var hoverPoint: NSPoint?
+    private var relayoutPending = false
     static let pad: CGFloat = 12
 
     init(title: String) {
@@ -70,7 +71,13 @@ class InspectorCard: NSView {
         hits = []
         IC.card.setFill()
         NSBezierPath(roundedRect: bounds, xRadius: 10, yRadius: 10).fill()
-        _ = render(bounds.width, drawing: true)
+        let rendered = render(bounds.width, drawing: true)
+        // Grew or shrank since the last layout (a picture decoded, playback started): lay out again
+        // rather than spill over the card below.
+        if abs(rendered - bounds.height) > 0.5, !relayoutPending {
+            relayoutPending = true
+            DispatchQueue.main.async { [weak self] in self?.relayoutPending = false; self?.inspector?.relayout() }
+        }
         if let h = hover, h < hits.count {
             IC.accent.withAlphaComponent(0.12).setFill()
             NSBezierPath(roundedRect: hits[h].rect.insetBy(dx: -3, dy: -1), xRadius: 5, yRadius: 5).fill()
@@ -128,13 +135,17 @@ class InspectorCard: NSView {
 
     private func drawTip(_ tip: String, near p: NSPoint) {
         let a: [NSAttributedString.Key: Any] = [.font: IC.font(10.5, .medium), .foregroundColor: NSColor.white]
-        let s = (tip as NSString).size(withAttributes: a)
-        var r = NSRect(x: p.x + 10, y: p.y - s.height - 12, width: s.width + 12, height: s.height + 6)
+        // Wrap a long tip to the card's width instead of running off its left edge.
+        let maxW = max(40, min(360, bounds.width - 20))
+        let s = (tip as NSString).boundingRect(with: NSSize(width: maxW, height: 10_000), options: [.usesLineFragmentOrigin], attributes: a).size
+        let tw = ceil(s.width), th = ceil(s.height)
+        var r = NSRect(x: p.x + 10, y: p.y - th - 12, width: tw + 12, height: th + 6)
         if r.maxX > bounds.maxX - 4 { r.origin.x = bounds.maxX - 4 - r.width }
+        if r.minX < bounds.minX + 4 { r.origin.x = bounds.minX + 4 }
         if r.minY < 2 { r.origin.y = p.y + 14 }
         NSColor.black.withAlphaComponent(0.82).setFill()
         NSBezierPath(roundedRect: r, xRadius: 5, yRadius: 5).fill()
-        (tip as NSString).draw(at: NSPoint(x: r.minX + 6, y: r.minY + 3), withAttributes: a)
+        (tip as NSString).draw(with: NSRect(x: r.minX + 6, y: r.minY + 3, width: tw, height: th), options: [.usesLineFragmentOrigin], attributes: a)
     }
 
     // MARK: Mouse
