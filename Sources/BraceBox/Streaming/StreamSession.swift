@@ -125,22 +125,41 @@ final class StreamSession: NSObject {
         p.onJump = { [weak self] l in self?.jump(toLine: l - 1) }
         p.onOpen = { [weak self] u in self?.openFromPreview(u) }
         NotificationCenter.default.addObserver(self, selector: #selector(editorScrolled), name: NSView.boundsDidChangeNotification, object: wc.textScroll.contentView)
+        NotificationCenter.default.addObserver(self, selector: #selector(editorScrolled), name: NSTextView.didChangeSelectionNotification, object: tv)
     }
 
-    /// The preview scrolls along with the editor.
+    /// Where on the editor's screen the preview lines up with it, from 0 (top) to 1 (bottom): the
+    /// cursor's height while it's in sight, and where it was last seen once it's scrolled away.
+    private var focus: CGFloat = 0
+
+    /// The preview scrolls along with the editor: the line with the cursor sits as high in the
+    /// preview as it does in the editor, so what's being edited is in sight in both.
     @objc func editorScrolled() {
         guard alive, inspector.showsPreview, previewKind == .markdown, wc.textLoaded, !wc.textScroll.isHidden,
               let lm = tv.layoutManager, let tc = tv.textContainer, lm.numberOfGlyphs > 0 else { return }
         let clip = wc.textScroll.contentView.bounds, inset = wc.textScroll.contentInsets.top
-        let y = clip.minY + inset - tv.textContainerOrigin.y
+        let top = clip.minY + inset - tv.textContainerOrigin.y, height = max(1, clip.height - inset)
+        // The cursor's line, in the text container.
+        let caret = min(tv.selectedRange().location, (tv.string as NSString).length)
+        let caretY: CGFloat
+        if caret >= (tv.string as NSString).length, !lm.extraLineFragmentRect.isEmpty {
+            caretY = lm.extraLineFragmentRect.minY
+        } else {
+            caretY = lm.lineFragmentRect(forGlyphAt: lm.glyphIndexForCharacter(at: min(caret, max(0, (tv.string as NSString).length - 1))), effectiveRange: nil).minY
+        }
+        let caretSeen = caretY >= top - 1 && caretY <= top + height - 4
+        if caretSeen { focus = min(1, max(0, (caretY - top) / height)) }
+        let atTop = clip.minY <= -inset + 1
+        let frac = caretSeen ? focus : atTop ? 0 : focus
+        let y = caretSeen ? caretY : top + frac * height
         let g = lm.glyphIndex(for: NSPoint(x: 0, y: max(0, y)), in: tc)
         let at = lm.characterIndexForGlyph(at: g), line = wc.textRuler.lineIndex(of: at)
-        // How far into the line its top is, counting wrapped lines.
+        // How far into the line the anchor is, counting wrapped lines.
         let r = (tv.string as NSString).lineRange(for: NSRange(location: at, length: 0))
         let box = lm.boundingRect(forGlyphRange: lm.glyphRange(forCharacterRange: r, actualCharacterRange: nil), in: tc)
         let part = box.height > 0 ? min(1, max(0, (y - box.minY) / box.height)) : 0
-        let atEnd = clip.minY > -inset + 1 && clip.maxY >= tv.frame.maxY - 2
-        inspector.preview?.follow(line: Double(line + 1) + Double(part), atEnd: atEnd)
+        let atEnd = !caretSeen && !atTop && clip.maxY >= tv.frame.maxY - 2
+        inspector.preview?.follow(line: Double(line + 1) + Double(part), at: Double(frac), atEnd: atEnd)
     }
 
     /// A link in the preview: text files open here, the web in the browser, others are shown in the Finder.

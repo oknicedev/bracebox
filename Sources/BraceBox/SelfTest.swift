@@ -1075,6 +1075,16 @@ enum SelfTest {
             mwc.textScroll.contentView.scroll(to: NSPoint(x: 0, y: y - mwc.textScroll.contentInsets.top))
             let seen = "[...document.querySelectorAll('p')].find(e => e.getBoundingClientRect().bottom > 16).textContent"
             check(until { page(mwc, seen).hasSuffix(" 150") }, "preview: scrolls along with the text (\(page(mwc, seen)))")
+            // The cursor's line sits as far down the preview as it does in the editor.
+            let clip = mwc.textScroll.contentView.bounds, inset = mwc.textScroll.contentInsets.top
+            let lm = mwc.textView.layoutManager!, tc = mwc.textView.textContainer!
+            let g = lm.glyphIndex(for: NSPoint(x: 0, y: clip.minY + inset - mwc.textView.textContainerOrigin.y + (clip.height - inset) * 0.6), in: tc)
+            let cursorLine = (mwc.textView.string as NSString).lineRange(for: NSRange(location: lm.characterIndexForGlyph(at: g), length: 0))
+            let cursorText = (mwc.textView.string as NSString).substring(with: cursorLine).trimmingCharacters(in: .whitespacesAndNewlines)
+            mwc.textView.setSelectedRange(NSRange(location: cursorLine.location, length: 0))
+            let editorFrac = (lm.boundingRect(forGlyphRange: lm.glyphRange(forCharacterRange: cursorLine, actualCharacterRange: nil), in: tc).minY + mwc.textView.textContainerOrigin.y - clip.minY - inset) / (clip.height - inset)
+            let where_ = "(() => { const e = [...document.querySelectorAll('p')].find(e => e.textContent === \(String(reflecting: cursorText))); return e ? e.getBoundingClientRect().top / innerHeight : -1 })()"
+            check(!cursorText.isEmpty && until { abs((Double(page(mwc, where_)) ?? -1) - Double(editorFrac)) < 0.08 }, "preview: the cursor's line is as high in the preview as in the text (\(cursorText): \(editorFrac) vs \(page(mwc, where_)))")
             mwc.toggleStreamInspector(nil)
             check(!mwc.stream.inspectorShown && !Settings.preview, "preview: ⌘I hides it")
             md.updateChangeCount(.changeCleared); md.close()

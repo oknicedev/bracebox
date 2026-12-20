@@ -275,23 +275,24 @@ final class PreviewPane: NSView, WKNavigationDelegate {
 
     // MARK: Following the editor (markdown)
 
-    /// Scrolls to a line of the source (from 1, with a fraction), or to the end.
-    func follow(line: Double, atEnd: Bool) {
-        guard kind == .markdown, place?.line != line || place?.atEnd != atEnd else { return }
-        place = (line, atEnd)
+    /// Scrolls so a line of the source (from 1, with a fraction) is as far down the pane as `at`
+    /// (0 the top, 1 the bottom), or to the end.
+    func follow(line: Double, at: Double = 0, atEnd: Bool) {
+        guard kind == .markdown, place?.line != line || place?.at != at || place?.atEnd != atEnd else { return }
+        place = (line, at, atEnd)
         sendPlace()
     }
 
-    private var place: (line: Double, atEnd: Bool)?
+    private var place: (line: Double, at: Double, atEnd: Bool)?
 
     private func sendPlace() {
-        guard kind == .markdown, let (line, atEnd) = place else { return }
-        run("bb.follow(line, end)", ["line": line, "end": atEnd])
+        guard kind == .markdown, let (line, at, atEnd) = place else { return }
+        run("bb.follow(line, at, end)", ["line": line, "at": at, "end": atEnd])
     }
 
     private static let markdownJS = """
     globalThis.bb = {
-      line: 1, end: false, y: 0, keys: [],
+      line: 1, at: 0, end: false, y: 0, keys: [],
       // Only the blocks that changed are replaced, so pictures don't blink and opened details stay open.
       set(html) {
         const mine = Math.abs(scrollY - this.y) < 2, it = document.getElementById('it'), t = document.createElement('template');
@@ -312,7 +313,7 @@ final class PreviewPane: NSView, WKNavigationDelegate {
         this.keys = keys;
         if (mine) this.go();
       },
-      follow(line, end) { this.line = line; this.end = end; this.go(); },
+      follow(line, at, end) { this.line = line; this.at = at; this.end = end; this.go(); },
       go() {
         let y = 0;
         if (this.end) y = document.documentElement.scrollHeight;
@@ -323,11 +324,12 @@ final class PreviewPane: NSView, WKNavigationDelegate {
             if (a && l < +a.dataset.l) continue;   // a footnote, shown after the text it's written before
             if (l <= this.line) a = e; else { b = e; break; }
           }
-          const top = e => e.getBoundingClientRect().top + scrollY - 16;
+          const top = e => e.getBoundingClientRect().top + scrollY;
           if (a) {
             y = top(a);
             if (b) y += (top(b) - y) * Math.min(1, (this.line - a.dataset.l) / Math.max(1, b.dataset.l - a.dataset.l));
           }
+          y -= Math.max(16, this.at * innerHeight);
         }
         scrollTo(0, y);
         this.y = scrollY;
