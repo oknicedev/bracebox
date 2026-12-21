@@ -64,6 +64,10 @@ SCTE-35 and subtitles are explained, checked, linked and previewed as you edit t
   document with `-[] ` or `-[ ] ` and it turns into a checklist as you type. The switch in
   the toolbar (or ⇧⌘L, or ⌘3) shows the markdown as plain text and goes back; ⇧⌘L also shows a `.md` file
   as a checklist.
+  In Finder, Space (Quick Look) shows a `.todo` file as its checklist too, read-only, with its progress.
+  That's a small Quick Look extension inside the app (`Sources/BraceBoxQuickLook`, sandboxed, reading only
+  the file it previews); macOS finds it once BraceBox has been opened, and it can be switched off in
+  System Settings › General › Login Items & Extensions.
 - **Tables** (`.csv`, `.tsv`): shown as a table, with the column names pinned at the top, line numbers at
   the left and numbers lined up. Click, drag or use the arrows and ⇧ to select (a selection of plain numbers
   shows its sum); double-click, press Return or just type to edit; ⌘C and ⌘V exchange cells with

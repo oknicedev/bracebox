@@ -29,6 +29,7 @@ fi
 cp "$ICNS" "$APP/Contents/Resources/AppIcon.icns"
 
 IDENTITY="${SIGN_IDENTITY:-}"
+scripts/add-quicklook.sh "$APP" "$(dirname "$BIN")" "$IDENTITY"
 codesign --force --options runtime --sign "${IDENTITY:--}" "$APP" >/dev/null
 if [[ -n "$IDENTITY" ]]; then echo "Built $APP (signed with \"$IDENTITY\")"; else echo "Built $APP (ad-hoc signed)"; fi
 

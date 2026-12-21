@@ -1221,6 +1221,18 @@ enum SelfTest {
             check(["-[] ", "-[ ] ", "- [ ] ", "-[x] a", "\n-[]a"].allSatisfy { JSONDocument.language(of: $0).syntax == .todo }
                   && ["-[]", "-[ ]", "- [", "[ ] a", "[]", "- a", "--[] "].allSatisfy { JSONDocument.language(of: $0).syntax != .todo }, "todo: what starts a list, and what doesn't (yet)")
 
+            // Quick Look's page (Space in Finder).
+            let page = TodoHTML.page("# Trip\n-[x] Book <b>it</b>\n  - [ ] Pack `a<b`\n    note\n- [ ] Call [her](javascript:x)\n\nEnd & done\n", title: "a<b>.todo")
+            check(page.contains("1 of 3 done") && page.contains("2 to go") && page.contains(">1/3</span>") && page.contains("33%")
+                  && page.contains("class=\"item done\" style=\"--depth:0\"") && page.contains("style=\"--depth:1\"><span class=\"box\"></span><span class=\"t\">Pack <code>a&lt;b</code>")
+                  && page.contains("<div class=\"sub\" style=\"--depth:1\">note</div>"), "todo: Quick Look shows the checklist, with its progress, nesting and notes")
+            check(!page.contains("<b>it") && page.contains("Book &lt;b&gt;it&lt;/b&gt;") && !page.contains("javascript") && page.contains("<u>her</u>") && page.contains("<title>a&lt;b&gt;.todo</title>")
+                  && page.contains("default-src 'none'") && !page.contains("<script"), "todo: …as text only: no tags, scripts or links get through")
+            check(TodoHTML.page("- [x] a\n- [X] b\n", title: "t").contains("All done") && TodoHTML.page("just text\n", title: "t").contains("Nothing to do yet")
+                  && TodoHTML.page((0..<20).map { "- [ ] \($0)" }.joined(separator: "\n"), title: "t", maxLines: 5).contains("The first 5 of 20 lines"), "todo: …all done, nothing to do, and long lists cut short")
+            check(TodoHTML.text(Data([0xEF, 0xBB, 0xBF] + Array("- [ ] ä".utf8))) == "- [ ] ä" && TodoHTML.text(Data([0xFF, 0xFE, 0x2D, 0x00])) == "-" && TodoHTML.text(Data([0x2D, 0x20, 0xE4])) == "- ä",
+                  "todo: …reading UTF-8, UTF-16 and Windows-1252")
+
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bracebox-todo-\(getpid())")
             try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: dir) }

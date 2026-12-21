@@ -45,9 +45,11 @@ IDENTITY="${SIGN_IDENTITY:-}"
 TIMESTAMP="--timestamp=none"; [[ "$IDENTITY" == "Developer ID"* ]] && TIMESTAMP="--timestamp"
 if [[ -n "$IDENTITY" ]]; then
   scripts/confirm-identity.sh "$IDENTITY" || exit 1
+  scripts/add-quicklook.sh "$APP" "$(dirname "$BIN")" "$IDENTITY" "$TIMESTAMP"
   codesign --force --options runtime "$TIMESTAMP" --sign "$IDENTITY" "$APP"
   echo "  signed with $(echo "$IDENTITY" | sed -E 's/:.*//')"
 else
+  scripts/add-quicklook.sh "$APP" "$(dirname "$BIN")"
   codesign --force --options runtime --sign - "$APP"
   echo "  ad-hoc signed (set SIGN_IDENTITY to use a certificate you own)"
 fi
